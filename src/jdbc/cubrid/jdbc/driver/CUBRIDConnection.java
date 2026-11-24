@@ -38,6 +38,8 @@ import cubrid.jdbc.jci.UErrorCode;
 import cubrid.jdbc.jci.UPreparedStatementCache;
 import cubrid.jdbc.jci.USchType;
 import cubrid.jdbc.jci.UStatement;
+import java.io.IOException;
+import java.io.Reader;
 import java.sql.Array;
 import java.sql.Blob;
 import java.sql.CallableStatement;
@@ -98,6 +100,10 @@ public class CUBRIDConnection implements Connection {
     protected UPreparedStatementCache<String, PreparedStatement> prepStmtCache;
     private int savepointIdCounter = 0;
     private SQLWarning warnings;
+    /* Clob readers kept open between getSubString () windows, least recently used first; each
+     * holds a server handle, so only a few are kept */
+    private static final int SEQ_READERS = 4;
+    private final ArrayList<Reader> seqReaders = new ArrayList<Reader>();
 
     /*
      * 3.0 ArrayList savepoints; int sv_count, sv_id; String sv_name; private
@@ -716,6 +722,7 @@ public class CUBRIDConnection implements Connection {
 
     protected void clear() throws SQLException {
         abortAbandonedStream();
+        closeSeqReaders();
         closeAllStatements();
         closeAllOutResultSet();
 
@@ -740,6 +747,25 @@ public class CUBRIDConnection implements Connection {
         synchronized (u_con) {
             if (u_con.isStreamOpen()) {
                 u_con.getStream().abort();
+            }
+        }
+    }
+
+    /*
+     * The Clob readers kept between getSubString () windows each hold a download handle in this
+     * UConnection's transaction, which a pool hands on with it.
+     */
+    private void closeSeqReaders() {
+        Reader[] kept;
+        synchronized (seqReaders) {
+            kept = seqReaders.toArray(new Reader[0]);
+            seqReaders.clear();
+        }
+        for (Reader in : kept) {
+            try {
+                in.close();
+            } catch (IOException e) {
+                /* a handle the release could not drop goes with its transaction */
             }
         }
     }
@@ -911,16 +937,51 @@ public class CUBRIDConnection implements Connection {
         outRs.add(rs);
     }
 
-    /* JDK 1.6 */
+    /* JDK 1.6. Its bytes are held in the driver and sent when it is bound (or its stream is
+     * closed), so other statements may run while it is filled. A pre-V13 broker gets an
+     * external LOB, its only BLOB. */
     public Blob createBlob() throws SQLException {
+        checkIsOpen();
+        if (!u_con.brokerSpeaksV13()) {
+            return new CUBRIDBfile(this);
+        }
         Blob blob = new CUBRIDBlob(this);
         return blob;
     }
 
-    /* JDK 1.6 */
+    /* JDK 1.6. Held and sent like createBlob (). */
     public Clob createClob() throws SQLException {
+        checkIsOpen();
+        if (!u_con.brokerSpeaksV13()) {
+            return new CUBRIDCfile(this, getUConnection().getCharset());
+        }
         Clob clob = new CUBRIDClob(this, getUConnection().getCharset());
         return clob;
+    }
+
+    /* an external LOB (BFILE): its bytes live in a file outside the database. A pre-V13 broker has
+     * no BFILE (its BLOB is this LOB, through createBlob ()), so it is refused there. */
+    public Blob createBfile() throws SQLException {
+        checkIsOpen();
+        checkBrokerHasFileLob();
+        return new CUBRIDBfile(this);
+    }
+
+    /* an external LOB (CFILE), refused by a pre-V13 broker like createBfile () */
+    public Clob createCfile() throws SQLException {
+        checkIsOpen();
+        checkBrokerHasFileLob();
+        return new CUBRIDCfile(this, getUConnection().getCharset());
+    }
+
+    private void checkBrokerHasFileLob() throws SQLException {
+        synchronized (u_con) {
+            if (!u_con.refuseFileLob()) {
+                return;
+            }
+            error = u_con.getRecentError();
+        }
+        throw createCUBRIDException(error);
     }
 
     private void end(boolean commit) throws SQLException {
@@ -985,6 +1046,42 @@ public class CUBRIDConnection implements Connection {
             prepStmtCache.put(sql, pstmt);
         }
         return pstmt;
+    }
+
+    /* in is kept now; past SEQ_READERS the least recently used is closed and its Clob reopens */
+    void keepSeqReader(Reader in) {
+        Reader evicted = null;
+        synchronized (seqReaders) {
+            seqReaders.remove(in);
+            seqReaders.add(in);
+            if (seqReaders.size() > SEQ_READERS) {
+                evicted = seqReaders.remove(0);
+            }
+        }
+        if (evicted != null) {
+            try {
+                evicted.close();
+            } catch (IOException e) {
+                /* a handle the release could not drop goes with its transaction */
+            }
+        }
+    }
+
+    /* whether in is still kept; if so it becomes the most recently used */
+    boolean touchSeqReader(Reader in) {
+        synchronized (seqReaders) {
+            if (!seqReaders.remove(in)) {
+                return false;
+            }
+            seqReaders.add(in);
+            return true;
+        }
+    }
+
+    void dropSeqReader(Reader in) {
+        synchronized (seqReaders) {
+            seqReaders.remove(in);
+        }
     }
 
     public synchronized byte[] lobNew(int lobType) throws SQLException {
@@ -1150,6 +1247,11 @@ public class CUBRIDConnection implements Connection {
 
         endedByStream(false);
         return result;
+    }
+
+    /* an upload compares it to tell its session was dropped or replaced */
+    synchronized long getStreamSessionCount() {
+        return u_con.getStreamSessionCount();
     }
 
     public synchronized int getShardId() {
