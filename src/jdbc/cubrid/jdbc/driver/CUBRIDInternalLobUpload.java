@@ -325,7 +325,12 @@ class CUBRIDInternalLobUpload {
             return;
         }
         synchronized (conn) {
-            if (started && conn.getStreamSessionCount() == session) {
+            /* only while the server still holds it: after a refusal ended the upload or a lost reply
+             * closed the socket, an ABORT would fail, or reconnect to a new CAS, just to fail there */
+            if (started
+                    && conn.getStreamSessionCount() == session
+                    && conn.u_con != null
+                    && conn.u_con.isStreamOpen()) {
                 try {
                     conn.streamAbort();
                 } catch (SQLException ignored) {
