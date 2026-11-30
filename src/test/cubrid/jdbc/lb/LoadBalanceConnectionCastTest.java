@@ -260,6 +260,13 @@ public final class LoadBalanceConnectionCastTest {
      * streamAbort}) are called only by driver-internal code: the COPY loader, which this connection
      * refuses, and the LOB upload, on the physical connection {@code createClob()} and {@code
      * createBlob()} hand out, which is the write leg's here.
+     *
+     * <p>{@code getStreamSessionCount()} is called by the LOB upload too, on the connection it
+     * sends over: the statement's, which is a leg's here, or the leg that made a {@code
+     * createBlob()} or {@code createClob()} value. The Clob reader list ({@code keepSeqReader},
+     * {@code touchSeqReader}, {@code dropSeqReader}) does reach this object, since a Clob read
+     * through it names this object as its connection; those bodies touch only the list every
+     * connection has, never {@code u_con}.
      */
     @Test
     public void packagePrivateMembersAreTheKnownUnreachableSet() {
@@ -283,10 +290,12 @@ public final class LoadBalanceConnectionCastTest {
                         + " confirm nothing hands a LoadBalanceConnection to a caller of it",
                 "[closeConnection(), createCUBRIDException(UError),"
                         + " createCUBRIDException(int, String, Throwable),"
-                        + " createCUBRIDException(int, Throwable), isSavepointTopologySupported(),"
-                        + " isSchemaSupported(), prepare(String, byte),"
+                        + " createCUBRIDException(int, Throwable), dropSeqReader(Reader),"
+                        + " getStreamSessionCount(), isSavepointTopologySupported(),"
+                        + " isSchemaSupported(), keepSeqReader(Reader), prepare(String, byte),"
                         + " removeStatement(Statement), streamAbort(), streamData(byte[]),"
-                        + " streamData(byte[], int, int), streamEnd(), streamInit(int, byte[])]",
+                        + " streamData(byte[], int, int), streamEnd(), streamInit(int, byte[]),"
+                        + " touchSeqReader(Reader)]",
                 packagePrivate.toString());
     }
 

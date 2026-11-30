@@ -31,6 +31,8 @@
 package cubrid.jdbc.lb;
 
 import cubrid.jdbc.driver.CUBRIDConnection;
+import java.sql.Blob;
+import java.sql.Clob;
 import java.sql.SQLException;
 
 /**
@@ -148,8 +150,18 @@ public class FakePhysicalConnection extends CUBRIDConnection {
     }
 
     @Override
+    public Blob createBfile() throws SQLException {
+        return (Blob) dispatch("createBfile", NO_ARGS);
+    }
+
+    @Override
     public java.sql.Blob createBlob() throws java.sql.SQLException {
         return (java.sql.Blob) dispatch("createBlob", NO_ARGS);
+    }
+
+    @Override
+    public Clob createCfile() throws SQLException {
+        return (Clob) dispatch("createCfile", NO_ARGS);
     }
 
     @Override

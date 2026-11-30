@@ -1177,9 +1177,10 @@ public class LoadBalanceConnection extends CUBRIDConnection {
      * Runs a write-endpoint command through the failover handler.
      *
      * <p>{@link #getPhysicalConnForCmd} resolves a leg but never recovers one, so commands that go
-     * straight to it - {@code prepareCall}, the LOB trio, {@code createBlob}/{@code createClob} -
-     * failed outright when the write broker was down, even though the session could have rebound to
-     * a surviving one. Routing them here rebinds the leg on a broker failure.
+     * straight to it - {@code prepareCall}, the LOB trio, {@code createBlob}/{@code createClob},
+     * {@code createBfile}/{@code createCfile} - failed outright when the write broker was down,
+     * even though the session could have rebound to a surviving one. Routing them here rebinds the
+     * leg on a broker failure.
      *
      * <p>It does not re-run the command ({@code retrySafe} is false), because the server may
      * already have applied the work before the connection dropped, and a {@code CALL} is not
@@ -2301,6 +2302,33 @@ public class LoadBalanceConnection extends CUBRIDConnection {
                 new SqlExecution<Blob>() {
                     public Blob run() throws SQLException {
                         return getPhysicalConnForCmd(SessionLeg.RW).createBlob();
+                    }
+                });
+    }
+
+    /* the external LOBs, made on the write leg like createBlob () and createClob () */
+    public Blob createBfile() throws SQLException {
+        checkClosed();
+
+        return runRwCommand(
+                "createBfile",
+                new SqlExecution<Blob>() {
+                    public Blob run() throws SQLException {
+                        return extConn(getPhysicalConnForCmd(SessionLeg.RW), "createBfile")
+                                .createBfile();
+                    }
+                });
+    }
+
+    public Clob createCfile() throws SQLException {
+        checkClosed();
+
+        return runRwCommand(
+                "createCfile",
+                new SqlExecution<Clob>() {
+                    public Clob run() throws SQLException {
+                        return extConn(getPhysicalConnForCmd(SessionLeg.RW), "createCfile")
+                                .createCfile();
                     }
                 });
     }
