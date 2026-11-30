@@ -30,6 +30,8 @@
 
 package cubrid.jdbc.lb.statement;
 
+import cubrid.jdbc.driver.CUBRIDException;
+import cubrid.jdbc.driver.CUBRIDJDBCErrorCode;
 import cubrid.jdbc.driver.CUBRIDPreparedStatement;
 import cubrid.jdbc.jci.ReconnectPolicy;
 import cubrid.jdbc.jci.UBatchResult;
@@ -48,8 +50,11 @@ import cubrid.jdbc.lb.sql.SqlClassifier;
 import cubrid.jdbc.lb.state.SessionRoutingState;
 import cubrid.sql.CUBRIDOID;
 import cubrid.sql.CUBRIDTimestamptz;
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.Reader;
+import java.io.Writer;
 import java.math.BigDecimal;
 import java.net.URL;
 import java.sql.Array;
@@ -71,6 +76,7 @@ import java.sql.SQLWarning;
 import java.sql.SQLXML;
 import java.sql.Time;
 import java.sql.Timestamp;
+import java.sql.Types;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collections;
@@ -569,15 +575,69 @@ public class LBPreparedStatement extends CUBRIDPreparedStatement {
         parameterBinder.recordSetBlob(parameterIndex, x);
     }
 
-    // Core writes the stream to a LOB that this connection's createBlob() makes, in the setter,
-    // and binds that LOB through setBlob(int, Blob).
+    // Core uploads the stream from inside the setter over the statement's own connection, which
+    // this statement does not have. The stream goes instead into a LOB that this connection's
+    // createBlob() makes on the write leg and holds, and setBlob(int, Blob) binds that LOB.
     public void setBlob(int parameterIndex, InputStream inputStream, long length)
             throws SQLException {
-        super.setBlob(parameterIndex, inputStream, length);
+        checkIsOpen();
+        if (length < 0) {
+            throw new CUBRIDException(CUBRIDJDBCErrorCode.negative_value_for_length);
+        }
+        if (inputStream == null) {
+            setNull(parameterIndex, Types.BLOB);
+            return;
+        }
+        setBlob(parameterIndex, copyToBlob(inputStream, length));
     }
 
     public void setBlob(int parameterIndex, InputStream inputStream) throws SQLException {
-        super.setBlob(parameterIndex, inputStream);
+        checkIsOpen();
+        if (inputStream == null) {
+            setNull(parameterIndex, Types.BLOB);
+            return;
+        }
+        setBlob(parameterIndex, copyToBlob(inputStream, -1));
+    }
+
+    /* the stream, to its end or to length bytes, in a Blob the write leg holds */
+    private Blob copyToBlob(InputStream in, long length) throws SQLException {
+        Blob blob = ownerConn.createBlob();
+        byte[] buf = new byte[64 * 1024];
+        boolean done = false;
+        try {
+            OutputStream out = blob.setBinaryStream(1);
+            long left = length < 0 ? Long.MAX_VALUE : length;
+            while (left > 0) {
+                int n = in.read(buf, 0, (int) Math.min(buf.length, left));
+                if (n < 0) {
+                    if (length >= 0) {
+                        throw new IOException("the stream ended before its length");
+                    }
+                    break;
+                }
+                out.write(buf, 0, n);
+                left -= n;
+            }
+            out.close();
+            done = true;
+        } catch (IOException e) {
+            /* the LOB's own refusal, such as a value past its length limit, as core reports it */
+            if (e.getCause() instanceof SQLException) {
+                throw (SQLException) e.getCause();
+            }
+            throw LbExceptions.streamReadFailed(e);
+        } finally {
+            /* any failure, a RuntimeException from the caller's stream too, drops what it holds */
+            if (!done) {
+                try {
+                    blob.free();
+                } catch (SQLException ignored) {
+                    // the failure that stopped the copy is the one reported
+                }
+            }
+        }
+        return blob;
     }
 
     public void setClob(int parameterIndex, Clob x) throws SQLException {
@@ -585,12 +645,64 @@ public class LBPreparedStatement extends CUBRIDPreparedStatement {
         parameterBinder.recordSetClob(parameterIndex, x);
     }
 
+    // As setBlob(int, InputStream): the reader goes into a Clob that createClob() makes.
     public void setClob(int parameterIndex, Reader reader, long length) throws SQLException {
-        super.setClob(parameterIndex, reader, length);
+        checkIsOpen();
+        if (length < 0) {
+            throw new CUBRIDException(CUBRIDJDBCErrorCode.negative_value_for_length);
+        }
+        if (reader == null) {
+            setNull(parameterIndex, Types.CLOB);
+            return;
+        }
+        setClob(parameterIndex, copyToClob(reader, length));
     }
 
     public void setClob(int parameterIndex, Reader reader) throws SQLException {
-        super.setClob(parameterIndex, reader);
+        checkIsOpen();
+        if (reader == null) {
+            setNull(parameterIndex, Types.CLOB);
+            return;
+        }
+        setClob(parameterIndex, copyToClob(reader, -1));
+    }
+
+    /* the reader, to its end or to length characters, in a Clob the write leg holds */
+    private Clob copyToClob(Reader in, long length) throws SQLException {
+        Clob clob = ownerConn.createClob();
+        char[] buf = new char[32 * 1024];
+        boolean done = false;
+        try {
+            Writer out = clob.setCharacterStream(1);
+            long left = length < 0 ? Long.MAX_VALUE : length;
+            while (left > 0) {
+                int n = in.read(buf, 0, (int) Math.min(buf.length, left));
+                if (n < 0) {
+                    if (length >= 0) {
+                        throw new IOException("the reader ended before its length");
+                    }
+                    break;
+                }
+                out.write(buf, 0, n);
+                left -= n;
+            }
+            out.close();
+            done = true;
+        } catch (IOException e) {
+            if (e.getCause() instanceof SQLException) {
+                throw (SQLException) e.getCause();
+            }
+            throw LbExceptions.streamReadFailed(e);
+        } finally {
+            if (!done) {
+                try {
+                    clob.free();
+                } catch (SQLException ignored) {
+                    // the failure that stopped the copy is the one reported
+                }
+            }
+        }
+        return clob;
     }
 
     public void setArray(int parameterIndex, Array x) throws SQLException {

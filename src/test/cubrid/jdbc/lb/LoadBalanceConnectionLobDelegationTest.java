@@ -30,15 +30,21 @@
 
 package cubrid.jdbc.lb;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import cubrid.jdbc.driver.CUBRIDJDBCErrorCode;
 import cubrid.jdbc.lb.config.Endpoint;
 import cubrid.jdbc.lb.config.EndpointTopology;
 import cubrid.jdbc.lb.connection.SimpleEndpointConnManager;
 import cubrid.jdbc.lb.state.SharedSelectorState;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.StringReader;
+import java.io.StringWriter;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -46,6 +52,7 @@ import java.sql.Blob;
 import java.sql.Clob;
 import java.sql.Connection;
 import java.sql.NClob;
+import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.SQLFeatureNotSupportedException;
 import java.sql.SQLXML;
@@ -168,6 +175,78 @@ public final class LoadBalanceConnectionLobDelegationTest {
     }
 
     @Test
+    public void assertCreateBfileAndCreateCfileDelegateToMasterPhysical() throws Exception {
+        LoadBalanceConnection connection = createBoundConnection();
+        Blob expectedBfile = newBlobProxy();
+        Clob expectedCfile = newClobProxy();
+        List<String> masterCalls = new ArrayList<String>();
+        List<String> readOnlyCalls = new ArrayList<String>();
+        bindPhysicalConnections(
+                connection,
+                newFileLobLeg(expectedBfile, expectedCfile, masterCalls),
+                newFileLobLeg(newBlobProxy(), newClobProxy(), readOnlyCalls));
+
+        assertSame(expectedBfile, connection.createBfile());
+        assertSame(expectedCfile, connection.createCfile());
+        assertEquals("[createBfile, createCfile]", masterCalls.toString());
+        assertTrue(readOnlyCalls.isEmpty());
+    }
+
+    /* Core uploads a stream over the statement's own connection, which an LB statement lacks. */
+    @Test
+    public void assertStreamSettersFillLobsTheConnectionMakes() throws Exception {
+        final List<String> calls = new ArrayList<String>();
+        final ByteArrayOutputStream blobBytes = new ByteArrayOutputStream();
+        final StringWriter clobChars = new StringWriter();
+        LoadBalanceConnection connection =
+                new LoadBalanceConnection(LbTestSettings.defaults()) {
+                    @Override
+                    public Blob createBlob() {
+                        calls.add("createBlob");
+                        return (Blob) newWritableLob(Blob.class, blobBytes, calls);
+                    }
+
+                    @Override
+                    public Clob createClob() {
+                        calls.add("createClob");
+                        return (Clob) newWritableLob(Clob.class, clobChars, calls);
+                    }
+                };
+        PreparedStatement statement = connection.prepareStatement("INSERT INTO t VALUES (?, ?)");
+
+        statement.setBlob(1, new ByteArrayInputStream(new byte[] {1, 2, 3, 4}), 3L);
+        statement.setClob(2, new StringReader("abc"));
+
+        assertArrayEquals(new byte[] {1, 2, 3}, blobBytes.toByteArray());
+        assertEquals("abc", clobChars.toString());
+        assertEquals(
+                "[createBlob, setBinaryStream, createClob, setCharacterStream]", calls.toString());
+    }
+
+    @Test
+    public void assertStreamShorterThanItsLengthFreesItsLob() throws Exception {
+        final List<String> calls = new ArrayList<String>();
+        LoadBalanceConnection connection =
+                new LoadBalanceConnection(LbTestSettings.defaults()) {
+                    @Override
+                    public Blob createBlob() {
+                        calls.add("createBlob");
+                        return (Blob)
+                                newWritableLob(Blob.class, new ByteArrayOutputStream(), calls);
+                    }
+                };
+        PreparedStatement statement = connection.prepareStatement("INSERT INTO t VALUES (?)");
+
+        try {
+            statement.setBlob(1, new ByteArrayInputStream(new byte[2]), 3L);
+            fail("a stream that ends before its length must be refused");
+        } catch (SQLException expected) {
+            assertEquals(CUBRIDJDBCErrorCode.ioexception_in_stream, expected.getErrorCode());
+        }
+        assertEquals("[createBlob, setBinaryStream, free]", calls.toString());
+    }
+
+    @Test
     public void assertUnsupportedApisThrowConsistentSQLException() throws Exception {
         LoadBalanceConnection connection = createBoundConnection();
         try {
@@ -202,6 +281,44 @@ public final class LoadBalanceConnectionLobDelegationTest {
                 (SimpleEndpointConnManager) connection.getConnectionManager();
         manager.setPhysicalConnection(connection.getCurrentEp(SessionLeg.RW), master);
         manager.setPhysicalConnection(connection.getCurrentEp(SessionLeg.RO), readOnly);
+    }
+
+    /* a Blob or Clob whose setBinaryStream or setCharacterStream writes into content */
+    private static Object newWritableLob(
+            final Class<?> type, final Object content, final List<String> calls) {
+        return Proxy.newProxyInstance(
+                LoadBalanceConnectionLobDelegationTest.class.getClassLoader(),
+                new Class[] {type},
+                new InvocationHandler() {
+                    public Object invoke(
+                            final Object proxy, final Method method, final Object[] args) {
+                        String name = method.getName();
+                        calls.add(name);
+                        if ("setBinaryStream".equals(name) || "setCharacterStream".equals(name)) {
+                            return content;
+                        }
+                        return null;
+                    }
+                });
+    }
+
+    /* createBfile () and createCfile () are CUBRIDConnection's own, so the leg is one, not a proxy */
+    private static FakePhysicalConnection newFileLobLeg(
+            final Blob bfile, final Clob cfile, final List<String> calls) {
+        return new FakePhysicalConnection() {
+            @Override
+            protected Object dispatch(final String name, final Object[] args) {
+                if ("createBfile".equals(name)) {
+                    calls.add(name);
+                    return bfile;
+                }
+                if ("createCfile".equals(name)) {
+                    calls.add(name);
+                    return cfile;
+                }
+                return null;
+            }
+        };
     }
 
     private static LoadBalanceConnection createSessionConnection() {
