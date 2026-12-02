@@ -75,7 +75,7 @@ public class CUBRIDCfile implements Clob {
     private long clobNextReadBytePos;
     // no 'clobByteLength' member: USE 'lobHandle.getLobSize()'
 
-    private ArrayList<java.io.Flushable> streamList = new ArrayList<java.io.Flushable>();
+    private ArrayList<Flushable> streamList = new ArrayList<>();
 
     /*
      * ======================================================================= |
@@ -129,6 +129,7 @@ public class CUBRIDCfile implements Clob {
      * java.sql.Clob interface
      * =======================================================================
      */
+    @Override
     public synchronized long length() throws SQLException {
         if (lobHandle == null) {
             throw conn.createCUBRIDException(CUBRIDJDBCErrorCode.invalid_value, null);
@@ -143,6 +144,7 @@ public class CUBRIDCfile implements Clob {
         return clobCharLength;
     }
 
+    @Override
     public synchronized String getSubString(long pos, int length) throws SQLException {
         if (lobHandle == null) {
             throw conn.createCUBRIDException(CUBRIDJDBCErrorCode.invalid_value, null);
@@ -162,11 +164,13 @@ public class CUBRIDCfile implements Clob {
         return (clobCharBuffer.substring(0, read_len));
     }
 
+    @Override
     public Reader getCharacterStream() throws SQLException {
         return getCharacterStream(1, Long.MAX_VALUE);
     }
 
     /* JDK 1.6 */
+    @Override
     public Reader getCharacterStream(long pos, long length) throws SQLException {
         if (lobHandle == null) {
             throw conn.createCUBRIDException(CUBRIDJDBCErrorCode.invalid_value, null);
@@ -179,6 +183,7 @@ public class CUBRIDCfile implements Clob {
                 new CUBRIDCfileReader(this, pos, length), CLOB_MAX_IO_CHARS);
     }
 
+    @Override
     public InputStream getAsciiStream() throws SQLException {
         if (lobHandle == null) {
             throw conn.createCUBRIDException(CUBRIDJDBCErrorCode.invalid_value, null);
@@ -187,14 +192,17 @@ public class CUBRIDCfile implements Clob {
         return new CUBRIDBufferedInputStream(new CUBRIDCfileInputStream(this), CLOB_MAX_IO_LENGTH);
     }
 
+    @Override
     public long position(String searchstr, long start) throws SQLException {
         throw CUBRIDException.notSupported();
     }
 
+    @Override
     public long position(Clob searchClob, long start) throws SQLException {
         throw CUBRIDException.notSupported();
     }
 
+    @Override
     public synchronized int setString(long pos, String str) throws SQLException {
         if (lobHandle == null) {
             throw conn.createCUBRIDException(CUBRIDJDBCErrorCode.invalid_value, null);
@@ -237,6 +245,7 @@ public class CUBRIDCfile implements Clob {
         return str.length();
     }
 
+    @Override
     public int setString(long pos, String str, int offset, int len) throws SQLException {
         if (lobHandle == null) {
             throw conn.createCUBRIDException(CUBRIDJDBCErrorCode.invalid_value, null);
@@ -257,6 +266,7 @@ public class CUBRIDCfile implements Clob {
         return (setString(pos, str.substring(offset, offset + len)));
     }
 
+    @Override
     public synchronized OutputStream setAsciiStream(long pos) throws SQLException {
         if (lobHandle == null) {
             throw conn.createCUBRIDException(CUBRIDJDBCErrorCode.invalid_value, null);
@@ -280,6 +290,7 @@ public class CUBRIDCfile implements Clob {
         return out;
     }
 
+    @Override
     public Writer setCharacterStream(long pos) throws SQLException {
         if (lobHandle == null) {
             throw conn.createCUBRIDException(CUBRIDJDBCErrorCode.invalid_value, null);
@@ -301,11 +312,13 @@ public class CUBRIDCfile implements Clob {
         return out;
     }
 
+    @Override
     public void truncate(long len) throws SQLException {
         throw CUBRIDException.notSupported();
     }
 
     /* JDK 1.6 */
+    @Override
     public void free() throws SQLException {
         conn = null;
         lobHandle = null;
@@ -450,6 +463,7 @@ public class CUBRIDCfile implements Clob {
         }
     }
 
+    @Override
     public String toString() throws RuntimeException {
         if (isLobLocator == true) {
             return lobHandle.toString();
@@ -459,6 +473,7 @@ public class CUBRIDCfile implements Clob {
         }
     }
 
+    @Override
     public boolean equals(Object obj) {
         if (obj instanceof CUBRIDCfile) {
             CUBRIDCfile that = (CUBRIDCfile) obj;

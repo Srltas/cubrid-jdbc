@@ -257,6 +257,10 @@ public abstract class UConnection {
 
     private final UStream stream = new UStream(this);
 
+    /* Bumped whenever a server stream session may start or end, so an upload in progress can tell its
+     * session is gone instead of writing into one opened later (by a COPY, say). */
+    private long streamSessionCount = 0;
+
     // jci 3.0
 
     protected byte[] brokerInfo = null;
@@ -1894,10 +1898,6 @@ public abstract class UConnection {
         clearPooledUStatements();
         deferred_close_handle.clear();
     }
-
-    /* Bumped whenever a server stream session may start or end, so an upload in progress can tell its
-     * session is gone instead of writing into one opened later (by a COPY, say). */
-    private long streamSessionCount = 0;
 
     public synchronized long getStreamSessionCount() {
         return streamSessionCount;

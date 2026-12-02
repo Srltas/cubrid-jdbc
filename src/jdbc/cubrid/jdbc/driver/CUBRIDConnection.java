@@ -103,7 +103,7 @@ public class CUBRIDConnection implements Connection {
     /* Clob readers kept open between getSubString () windows, least recently used first; each
      * holds a server handle, so only a few are kept */
     private static final int SEQ_READERS = 4;
-    private final ArrayList<Reader> seqReaders = new ArrayList<Reader>();
+    private final ArrayList<Reader> seqReaders = new ArrayList<>();
 
     /*
      * 3.0 ArrayList savepoints; int sv_count, sv_id; String sv_name; private

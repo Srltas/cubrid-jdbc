@@ -46,6 +46,7 @@ import cubrid.sql.CUBRIDTimestamptz;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.MathContext;
+import java.nio.charset.StandardCharsets;
 import java.sql.Blob;
 import java.sql.Clob;
 import java.sql.Date;
@@ -564,7 +565,7 @@ public class UStatement implements AutoCloseable {
                         + (blob ? dataLength * 8 : dataLength);
         return new InternalLobUpload(
                 blob ? UUType.U_TYPE_INTERNAL_BLOB_UPLOAD : UUType.U_TYPE_INTERNAL_CLOB_UPLOAD,
-                marker.getBytes(java.nio.charset.Charset.forName("US-ASCII")));
+                marker.getBytes(StandardCharsets.US_ASCII));
     }
 
     public void bindBfile(int index, Blob bfile) {
@@ -654,7 +655,7 @@ public class UStatement implements AutoCloseable {
 
     /* The application closes the statement: no execute will send its unsent uploads. */
     public synchronized void releaseUnsentUploads() {
-        ArrayList<UBindParameter> bindings = new ArrayList<UBindParameter>();
+        ArrayList<UBindParameter> bindings = new ArrayList<>();
         if (bindParameter != null) bindings.add(bindParameter);
         if (batchParameter != null) bindings.addAll(batchParameter);
         releaseUnsentUploads(bindings);
@@ -662,7 +663,7 @@ public class UStatement implements AutoCloseable {
 
     /* An upload has no reference but its binding, so one no execute sent can go. */
     private void releaseUnsentUploads(List<UBindParameter> bindings) {
-        ArrayList<Long> tokens = new ArrayList<Long>();
+        ArrayList<Long> tokens = new ArrayList<>();
         for (UBindParameter b : bindings) {
             synchronized (b) {
                 for (int i = 0; i < b.unsentUploads.length; i++) {
@@ -1435,7 +1436,7 @@ public class UStatement implements AutoCloseable {
         return (tuples[cursorPosition - currentFirstCursor].getOid());
     }
 
-    public synchronized java.sql.Blob getBlob(int index) {
+    public synchronized Blob getBlob(int index) {
         errorHandler = new UError(relatedConnection);
 
         Object obj = beforeGetXXX(index);
@@ -1449,7 +1450,7 @@ public class UStatement implements AutoCloseable {
         return null;
     }
 
-    public synchronized java.sql.Clob getClob(int index) {
+    public synchronized Clob getClob(int index) {
         errorHandler = new UError(relatedConnection);
 
         Object obj = beforeGetXXX(index);

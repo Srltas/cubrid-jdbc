@@ -60,7 +60,7 @@ public class CUBRIDBfile implements Blob {
     private boolean isLobLocator;
     private CUBRIDLobHandle lobHandle;
 
-    private ArrayList<java.io.Flushable> streamList = new ArrayList<java.io.Flushable>();
+    private ArrayList<Flushable> streamList = new ArrayList<>();
 
     /*
      * ======================================================================= |
@@ -101,6 +101,7 @@ public class CUBRIDBfile implements Blob {
      * java.sql.Blob interface
      * =======================================================================
      */
+    @Override
     public long length() throws SQLException {
         if (lobHandle == null) {
             throw conn.createCUBRIDException(CUBRIDJDBCErrorCode.invalid_value, null);
@@ -108,6 +109,7 @@ public class CUBRIDBfile implements Blob {
         return lobHandle.getLobSize();
     }
 
+    @Override
     public byte[] getBytes(long pos, int length) throws SQLException {
         if (lobHandle == null) {
             throw conn.createCUBRIDException(CUBRIDJDBCErrorCode.invalid_value, null);
@@ -163,11 +165,13 @@ public class CUBRIDBfile implements Blob {
         }
     }
 
+    @Override
     public InputStream getBinaryStream() throws SQLException {
         return getBinaryStream(1, length());
     }
 
     /* JDK 1.6 */
+    @Override
     public InputStream getBinaryStream(long pos, long length) throws SQLException {
         if (lobHandle == null) {
             throw conn.createCUBRIDException(CUBRIDJDBCErrorCode.invalid_value, null);
@@ -180,18 +184,22 @@ public class CUBRIDBfile implements Blob {
                 new CUBRIDBfileInputStream(this, pos, length), BLOB_MAX_IO_LENGTH);
     }
 
+    @Override
     public long position(byte[] pattern, long start) throws SQLException {
         throw CUBRIDException.notSupported();
     }
 
+    @Override
     public long position(Blob pattern, long start) throws SQLException {
         throw CUBRIDException.notSupported();
     }
 
+    @Override
     public int setBytes(long pos, byte[] bytes) throws SQLException {
         return (setBytes(pos, bytes, 0, bytes.length));
     }
 
+    @Override
     public int setBytes(long pos, byte[] bytes, int offset, int len) throws SQLException {
         if (lobHandle == null) {
             throw conn.createCUBRIDException(CUBRIDJDBCErrorCode.invalid_value, null);
@@ -234,6 +242,7 @@ public class CUBRIDBfile implements Blob {
         }
     }
 
+    @Override
     public OutputStream setBinaryStream(long pos) throws SQLException {
         if (lobHandle == null) {
             throw conn.createCUBRIDException(CUBRIDJDBCErrorCode.invalid_value, null);
@@ -257,11 +266,13 @@ public class CUBRIDBfile implements Blob {
         }
     }
 
+    @Override
     public void truncate(long len) throws SQLException {
         throw CUBRIDException.notSupported();
     }
 
     /* JDK 1.6 */
+    @Override
     public void free() throws SQLException {
         conn = null;
         lobHandle = null;
@@ -293,6 +304,7 @@ public class CUBRIDBfile implements Blob {
         }
     }
 
+    @Override
     public String toString() throws RuntimeException {
         if (isLobLocator == true) {
             return lobHandle.toString();
@@ -302,6 +314,7 @@ public class CUBRIDBfile implements Blob {
         }
     }
 
+    @Override
     public boolean equals(Object obj) {
         if (obj instanceof CUBRIDBfile) {
             CUBRIDBfile that = (CUBRIDBfile) obj;
