@@ -86,7 +86,7 @@ class CUBRIDInternalLobUpload {
 
     /* the spill of a held value dropped without being freed, deleted after it is collected */
     private static final ReferenceQueue<CUBRIDInternalLobUpload> DROPPED = new ReferenceQueue<>();
-    private static final Set<Spill> SPILLS = Collections.synchronizedSet(new HashSet<Spill>());
+    private static final Set<Spill> SPILLS = Collections.synchronizedSet(new HashSet<>());
 
     private static final class Spill extends PhantomReference<CUBRIDInternalLobUpload> {
         private final File file;
@@ -346,10 +346,12 @@ class CUBRIDInternalLobUpload {
 
     OutputStream outputStream() {
         return new OutputStream() {
+            @Override
             public void write(int b) throws IOException {
                 write(new byte[] {(byte) b}, 0, 1);
             }
 
+            @Override
             public void write(byte[] b, int off, int len) throws IOException {
                 try {
                     CUBRIDInternalLobUpload.this.write(b, off, len);
@@ -359,6 +361,7 @@ class CUBRIDInternalLobUpload {
             }
 
             /* closing the stream finishes the value, freeing the connection's stream session */
+            @Override
             public void close() throws IOException {
                 try {
                     finish();

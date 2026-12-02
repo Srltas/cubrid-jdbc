@@ -32,12 +32,14 @@
 package cubrid.jdbc.driver;
 
 import cubrid.jdbc.jci.UGetTypeConvertedValue;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.Charset;
 import java.sql.Blob;
 import java.sql.SQLException;
+import java.util.Arrays;
 
 /**
  * A BLOB value: an internal LOB. An external LOB (BFILE) is {@link CUBRIDBfile}.
@@ -97,6 +99,7 @@ public class CUBRIDBlob implements Blob {
      * java.sql.Blob interface
      * =======================================================================
      */
+    @Override
     public long length() throws SQLException {
         checkFreed();
         if (upload != null) {
@@ -107,6 +110,7 @@ public class CUBRIDBlob implements Blob {
 
     /* Reads a window of the value by streaming to it.  The server cursor is forward-only, so a non-zero
      * start costs a skip; sequential readers should prefer getBinaryStream(). */
+    @Override
     public byte[] getBytes(long pos, int length) throws SQLException {
         checkFreed();
         if (pos < 1 || length < 0) {
@@ -153,11 +157,13 @@ public class CUBRIDBlob implements Blob {
         return buf;
     }
 
+    @Override
     public InputStream getBinaryStream() throws SQLException {
         return getBinaryStream(1, length());
     }
 
     /* JDK 1.6 */
+    @Override
     public InputStream getBinaryStream(long pos, long length) throws SQLException {
         checkFreed();
         if (pos < 1 || length < 0) {
@@ -172,7 +178,7 @@ public class CUBRIDBlob implements Blob {
             int from = (int) Math.min(pos - 1, internalContent.length);
             int avail = internalContent.length - from;
             int span = (length < avail) ? (int) length : avail;
-            return new java.io.ByteArrayInputStream(internalContent, from, span);
+            return new ByteArrayInputStream(internalContent, from, span);
         }
 
         /* the server positions its own cursor, so the bytes before pos never cross the network;
@@ -181,19 +187,23 @@ public class CUBRIDBlob implements Blob {
                 conn.getUConnection(), internalLocator, internalLength, pos - 1, length);
     }
 
+    @Override
     public long position(byte[] pattern, long start) throws SQLException {
         throw CUBRIDException.notSupported();
     }
 
+    @Override
     public long position(Blob pattern, long start) throws SQLException {
         throw CUBRIDException.notSupported();
     }
 
+    @Override
     public int setBytes(long pos, byte[] bytes) throws SQLException {
         return (setBytes(pos, bytes, 0, bytes.length));
     }
 
     /* only appends: the bytes before pos are already written out */
+    @Override
     public int setBytes(long pos, byte[] bytes, int offset, int len) throws SQLException {
         checkWritable(pos);
         if (offset < 0 || len < 0) {
@@ -208,16 +218,19 @@ public class CUBRIDBlob implements Blob {
     }
 
     /* closing the stream finishes the value */
+    @Override
     public OutputStream setBinaryStream(long pos) throws SQLException {
         checkWritable(pos);
         return upload.outputStream();
     }
 
+    @Override
     public void truncate(long len) throws SQLException {
         throw CUBRIDException.notSupported();
     }
 
     /* JDK 1.6 */
+    @Override
     public void free() throws SQLException {
         if (upload != null) {
             upload.abort();
@@ -245,6 +258,7 @@ public class CUBRIDBlob implements Blob {
     }
 
     /* like csql: a stored value shows its locator, one with no storage its content in hex */
+    @Override
     public String toString() {
         if (internalLocator != null) {
             return new String(internalLocator, Charset.forName("US-ASCII"));
@@ -255,22 +269,23 @@ public class CUBRIDBlob implements Blob {
         return "CUBRIDBlob[internal, length=" + (upload != null ? upload.length() : 0) + "]";
     }
 
+    @Override
     public int hashCode() {
         if (upload != null) {
             return System.identityHashCode(this);
         }
-        return 31 * java.util.Arrays.hashCode(internalLocator)
-                + java.util.Arrays.hashCode(internalContent);
+        return 31 * Arrays.hashCode(internalLocator) + Arrays.hashCode(internalContent);
     }
 
+    @Override
     public boolean equals(Object obj) {
         if (obj instanceof CUBRIDBlob) {
             CUBRIDBlob that = (CUBRIDBlob) obj;
             if (upload != null || that.upload != null) {
                 return this == that;
             }
-            return java.util.Arrays.equals(internalLocator, that.internalLocator)
-                    && java.util.Arrays.equals(internalContent, that.internalContent);
+            return Arrays.equals(internalLocator, that.internalLocator)
+                    && Arrays.equals(internalContent, that.internalContent);
         }
         return false;
     }

@@ -49,6 +49,7 @@ import cubrid.sql.CUBRIDOID;
 import cubrid.sql.CUBRIDTimestamp;
 import cubrid.sql.CUBRIDTimestamptz;
 import java.math.BigDecimal;
+import java.nio.charset.Charset;
 import java.sql.Blob;
 import java.sql.Clob;
 import java.sql.Date;
@@ -90,9 +91,9 @@ public abstract class UGetTypeConvertedValue {
         throw new UJciException(UErrorCode.ER_TYPE_CONVERSION);
     }
 
-    public static java.sql.Blob getBlob(Object data, CUBRIDConnection conn) throws UJciException {
+    public static Blob getBlob(Object data, CUBRIDConnection conn) throws UJciException {
         if (data == null) return null;
-        else if (data instanceof java.sql.Blob) return (java.sql.Blob) data;
+        else if (data instanceof Blob) return (Blob) data;
         else if (data instanceof byte[]) {
             try {
                 return new CUBRIDBlob(conn, (byte[]) data);
@@ -139,16 +140,14 @@ public abstract class UGetTypeConvertedValue {
         throw new UJciException(UErrorCode.ER_TYPE_CONVERSION);
     }
 
-    public static java.sql.Clob getClob(Object data, CUBRIDConnection conn) throws UJciException {
+    public static Clob getClob(Object data, CUBRIDConnection conn) throws UJciException {
         if (data == null) return null;
-        else if (data instanceof java.sql.Clob) return (java.sql.Clob) data;
+        else if (data instanceof Clob) return (Clob) data;
         else if (data instanceof String) {
             try {
                 String charset = conn.getUConnection().getCharset();
                 return new CUBRIDClob(
-                        conn,
-                        ((String) data).getBytes(java.nio.charset.Charset.forName(charset)),
-                        charset);
+                        conn, ((String) data).getBytes(Charset.forName(charset)), charset);
             } catch (Exception e) {
                 throw new UJciException(UErrorCode.ER_TYPE_CONVERSION);
             }

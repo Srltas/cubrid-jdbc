@@ -46,7 +46,7 @@ import java.sql.SQLException;
  * server skips to the start offset. The server releases the handle when the value is read to its
  * end; {@link #close()} releases one that is still open.
  */
-public class CUBRIDInternalLobInputStream extends InputStream {
+class CUBRIDInternalLobInputStream extends InputStream {
     private static final int CHUNK_SIZE = 128 * 1024;
     /* STREAM_KIND_INTERNAL_LOB_READ; config: version (int), 0 (int), start offset (long), locator */
     private static final int STREAM_KIND_INTERNAL_LOB_READ = 4;
@@ -69,18 +69,18 @@ public class CUBRIDInternalLobInputStream extends InputStream {
     private int chunkLen = 0;
     private boolean closed = false;
 
-    public CUBRIDInternalLobInputStream(UConnection uconn, byte[] locator, long totalLength) {
+    CUBRIDInternalLobInputStream(UConnection uconn, byte[] locator, long totalLength) {
         this(uconn, locator, totalLength, 0, -1);
     }
 
-    public CUBRIDInternalLobInputStream(
+    CUBRIDInternalLobInputStream(
             UConnection uconn, byte[] locator, long totalLength, long startOffset) {
         this(uconn, locator, totalLength, startOffset, -1);
     }
 
     /* startOffset positions the server-side cursor, so the bytes ahead of it never cross the network.
      * length < 0 means read to the end; otherwise the stream delivers at most `length` bytes. */
-    public CUBRIDInternalLobInputStream(
+    CUBRIDInternalLobInputStream(
             UConnection uconn, byte[] locator, long totalLength, long startOffset, long length) {
         this.uconn = uconn;
         this.locator = locator;
