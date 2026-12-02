@@ -979,7 +979,7 @@ public class CUBRIDConnection implements Connection {
     private boolean brokerHasInternalLob() throws SQLException {
         synchronized (u_con) {
             if (u_con.learnBrokerProtocol()) {
-                return u_con.brokerSpeaksV13();
+                return u_con.supportInternalLob();
             }
             error = u_con.getRecentError();
         }

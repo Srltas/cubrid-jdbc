@@ -71,7 +71,7 @@ public final class LazyConnectionLobTest {
         Blob bfile = conn.createBfile();
 
         assertTrue(bfile instanceof CUBRIDBfile);
-        assertTrue(((CUBRIDBfile) bfile).isFromV13Broker());
+        assertTrue(((CUBRIDBfile) bfile).isFromInternalLobBroker());
     }
 
     /* an older broker still gets its own BLOB, the external one, and no BFILE */
@@ -83,7 +83,7 @@ public final class LazyConnectionLobTest {
 
         Blob blob = conn.createBlob();
         assertTrue(blob instanceof CUBRIDBfile);
-        assertFalse(((CUBRIDBfile) blob).isFromV13Broker());
+        assertFalse(((CUBRIDBfile) blob).isFromInternalLobBroker());
 
         try {
             conn.createBfile();
