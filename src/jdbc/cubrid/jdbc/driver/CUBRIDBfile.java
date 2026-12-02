@@ -59,6 +59,9 @@ public class CUBRIDBfile implements Blob {
     private boolean isWritable;
     private boolean isLobLocator;
     private CUBRIDLobHandle lobHandle;
+    /* the handle's hash, kept for hashCode () after free () drops the handle: a value put in a
+     * HashSet must still be found there */
+    private final int hash;
 
     private ArrayList<Flushable> streamList = new ArrayList<>();
 
@@ -80,6 +83,7 @@ public class CUBRIDBfile implements Blob {
         isWritable = true;
         isLobLocator = true;
         lobHandle = new CUBRIDLobHandle(UUType.U_TYPE_BFILE, packedLobHandle, isLobLocator);
+        hash = lobHandle.hashCode();
     }
 
     // get blob from existing result set
@@ -94,6 +98,7 @@ public class CUBRIDBfile implements Blob {
         isWritable = false;
         this.isLobLocator = isLobLocator;
         lobHandle = new CUBRIDLobHandle(UUType.U_TYPE_BFILE, packedLobHandle, isLobLocator);
+        hash = lobHandle.hashCode();
     }
 
     /*
@@ -316,11 +321,20 @@ public class CUBRIDBfile implements Blob {
 
     @Override
     public boolean equals(Object obj) {
+        if (this == obj) {
+            return true;
+        }
         if (obj instanceof CUBRIDBfile) {
             CUBRIDBfile that = (CUBRIDBfile) obj;
-            return lobHandle.equals(that.lobHandle);
+            /* a freed value has no handle left and equals only itself */
+            return lobHandle != null && lobHandle.equals(that.lobHandle);
         }
         return false;
+    }
+
+    @Override
+    public int hashCode() {
+        return hash;
     }
 
     boolean isFromInternalLobBroker() {
