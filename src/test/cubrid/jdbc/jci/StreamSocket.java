@@ -53,6 +53,12 @@ public final class StreamSocket extends UConnection {
 
     private boolean autoCommit = true;
 
+    private int protocolOnConnect;
+
+    private IOException connectFailure;
+
+    private int connects;
+
     /**
      * @param protocolVersion the protocol version the CAS reported at connect
      * @param additionalFlags the additional-flag byte of the CAS's last reply
@@ -67,6 +73,26 @@ public final class StreamSocket extends UConnection {
         outBuffer = new UOutputBuffer(this);
         deferred_close_handle = new Vector<Integer>();
         report(additionalFlags);
+    }
+
+    /**
+     * A connection made lazily (useLazyConnection, a DataSource, XA): no handshake yet, so the
+     * broker's protocol stays unknown (0) until the first request connects.
+     */
+    public static StreamSocket lazy(final int brokerProtocol) throws IOException {
+        StreamSocket socket = new StreamSocket(0, 0);
+        socket.protocolOnConnect = brokerProtocol;
+        return socket;
+    }
+
+    /** The lazy connect fails with this. */
+    public void failConnect(final IOException failure) {
+        connectFailure = failure;
+    }
+
+    /** How many times a lazy connection has connected. */
+    public int connects() {
+        return connects;
     }
 
     /** The CAS info of the last reply: a transaction is open, with these additional flags. */
@@ -93,8 +119,13 @@ public final class StreamSocket extends UConnection {
      * info.
      */
     public void replyNext(final byte[] body) {
+        replyNext(0, body);
+    }
+
+    /** The CAS answers the next request with this result code and this body after it. */
+    public void replyNext(final int resultCode, final byte[] body) {
         ByteBuffer reply = ByteBuffer.allocate(8 + 4 + body.length);
-        reply.putInt(4 + body.length).put(casInfo).putInt(0).put(body);
+        reply.putInt(4 + body.length).put(casInfo).putInt(resultCode).put(body);
         input = new UTimedDataInputStream(new ByteArrayInputStream(reply.array()), "cas", 0);
     }
 
@@ -136,8 +167,18 @@ public final class StreamSocket extends UConnection {
         return rollbacks;
     }
 
+    /* the handshake of a lazy connection, which tells the broker's protocol */
     @Override
-    protected void checkReconnect() {}
+    protected void checkReconnect() throws IOException {
+        if (connectFailure != null) {
+            throw connectFailure;
+        }
+        if (protocolOnConnect != 0) {
+            protocolVersion = protocolOnConnect;
+            protocolOnConnect = 0;
+            connects++;
+        }
+    }
 
     /** The broker reports the CAS alive. */
     @Override

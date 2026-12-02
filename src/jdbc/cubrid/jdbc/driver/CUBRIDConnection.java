@@ -942,7 +942,7 @@ public class CUBRIDConnection implements Connection {
      * external LOB, its only BLOB. */
     public Blob createBlob() throws SQLException {
         checkIsOpen();
-        if (!u_con.brokerSpeaksV13()) {
+        if (!brokerHasInternalLob()) {
             return new CUBRIDBfile(this);
         }
         Blob blob = new CUBRIDBlob(this);
@@ -952,7 +952,7 @@ public class CUBRIDConnection implements Connection {
     /* JDK 1.6. Held and sent like createBlob (). */
     public Clob createClob() throws SQLException {
         checkIsOpen();
-        if (!u_con.brokerSpeaksV13()) {
+        if (!brokerHasInternalLob()) {
             return new CUBRIDCfile(this, getUConnection().getCharset());
         }
         Clob clob = new CUBRIDClob(this, getUConnection().getCharset());
@@ -972,6 +972,18 @@ public class CUBRIDConnection implements Connection {
         checkIsOpen();
         checkBrokerHasFileLob();
         return new CUBRIDCfile(this, getUConnection().getCharset());
+    }
+
+    /* The broker's protocol picks the LOB kind, and a lazy connection learns it with its first
+     * request: before any, it connects here, so that a V13 broker is not taken for an older one. */
+    private boolean brokerHasInternalLob() throws SQLException {
+        synchronized (u_con) {
+            if (u_con.learnBrokerProtocol()) {
+                return u_con.brokerSpeaksV13();
+            }
+            error = u_con.getRecentError();
+        }
+        throw createCUBRIDException(error);
     }
 
     private void checkBrokerHasFileLob() throws SQLException {
