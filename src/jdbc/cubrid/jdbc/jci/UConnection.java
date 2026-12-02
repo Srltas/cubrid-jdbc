@@ -2034,16 +2034,17 @@ public abstract class UConnection {
         return protocolVersion;
     }
 
-    /* Internal BLOB/CLOB and the stream requests came with PROTOCOL_V13; an older broker has only
-     * the external-file BLOB/CLOB, so the driver works with it as before them. */
-    public boolean brokerSpeaksV13() {
+    /* Internal BLOB/CLOB came with PROTOCOL_V13, and BFILE/CFILE with them for the external-file
+     * LOBs; an older broker has only its external-file BLOB/CLOB, so the driver works with it as
+     * before them. */
+    public boolean supportInternalLob() {
         return protocolVersion >= PROTOCOL_V13;
     }
 
     /* A broker before V13 numbers its external-file BLOB/CLOB 23/24, which this driver keeps as
      * BFILE/CFILE (35/36). Every type code read from or sent to such a broker swaps the two pairs. */
     byte typeForBroker(byte type) {
-        if (brokerSpeaksV13()) {
+        if (supportInternalLob()) {
             return type;
         }
         switch (type) {
@@ -2067,7 +2068,7 @@ public abstract class UConnection {
         if (!learnBrokerProtocol()) {
             return true;
         }
-        if (brokerSpeaksV13()) {
+        if (supportInternalLob()) {
             return false;
         }
         errorHandler.setDBError(

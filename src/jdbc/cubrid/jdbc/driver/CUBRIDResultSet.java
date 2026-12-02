@@ -726,7 +726,7 @@ public class CUBRIDResultSet implements ResultSet {
         if (meta_data == null) {
             meta_data =
                     new CUBRIDResultSetMetaData(
-                            u_stmt.getColumnInfo(), con.u_con.brokerSpeaksV13());
+                            u_stmt.getColumnInfo(), con.u_con.supportInternalLob());
         }
 
         return meta_data;

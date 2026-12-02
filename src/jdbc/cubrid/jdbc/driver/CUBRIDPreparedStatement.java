@@ -737,9 +737,9 @@ public class CUBRIDPreparedStatement extends CUBRIDStatement implements Prepared
             setNull(parameterIndex, java.sql.Types.BLOB);
             return;
         }
-        if (x instanceof CUBRIDBfile || !u_con.brokerSpeaksV13()) {
+        if (x instanceof CUBRIDBfile || !u_con.supportInternalLob()) {
             if (x instanceof CUBRIDBfile
-                    && ((CUBRIDBfile) x).isFromV13Broker() != u_con.brokerSpeaksV13()) {
+                    && ((CUBRIDBfile) x).isFromInternalLobBroker() != u_con.supportInternalLob()) {
                 /* a handle made through a broker of the other kind: its server would store NULL */
                 throw con.createCUBRIDException(CUBRIDJDBCErrorCode.invalid_value, null);
             }
@@ -760,9 +760,9 @@ public class CUBRIDPreparedStatement extends CUBRIDStatement implements Prepared
             setNull(parameterIndex, java.sql.Types.CLOB);
             return;
         }
-        if (x instanceof CUBRIDCfile || !u_con.brokerSpeaksV13()) {
+        if (x instanceof CUBRIDCfile || !u_con.supportInternalLob()) {
             if (x instanceof CUBRIDCfile
-                    && ((CUBRIDCfile) x).isFromV13Broker() != u_con.brokerSpeaksV13()) {
+                    && ((CUBRIDCfile) x).isFromInternalLobBroker() != u_con.supportInternalLob()) {
                 throw con.createCUBRIDException(CUBRIDJDBCErrorCode.invalid_value, null);
             }
             synchronized (u_stmt) {
@@ -791,7 +791,7 @@ public class CUBRIDPreparedStatement extends CUBRIDStatement implements Prepared
         if (length < 0) {
             throw con.createCUBRIDException(CUBRIDJDBCErrorCode.negative_value_for_length, null);
         }
-        if (length > CUBRIDInternalLobUpload.MAX_LENGTH && u_con.brokerSpeaksV13()) {
+        if (length > CUBRIDInternalLobUpload.MAX_LENGTH && u_con.supportInternalLob()) {
             throw con.createCUBRIDException(CUBRIDJDBCErrorCode.invalid_value, null);
         }
     }
@@ -826,7 +826,7 @@ public class CUBRIDPreparedStatement extends CUBRIDStatement implements Prepared
             setNull(parameterIndex, java.sql.Types.BLOB);
             return;
         }
-        if (!u_con.brokerSpeaksV13()) {
+        if (!u_con.supportInternalLob()) {
             setBlob(parameterIndex, newBfile(inputStream, Long.MAX_VALUE));
             return;
         }
@@ -843,7 +843,7 @@ public class CUBRIDPreparedStatement extends CUBRIDStatement implements Prepared
             setNull(parameterIndex, java.sql.Types.BLOB);
             return;
         }
-        if (!u_con.brokerSpeaksV13()) {
+        if (!u_con.supportInternalLob()) {
             setBlob(parameterIndex, newBfile(inputStream, length));
             return;
         }
@@ -858,7 +858,7 @@ public class CUBRIDPreparedStatement extends CUBRIDStatement implements Prepared
             setNull(parameterIndex, java.sql.Types.CLOB);
             return;
         }
-        if (!u_con.brokerSpeaksV13()) {
+        if (!u_con.supportInternalLob()) {
             setClob(parameterIndex, newCfile(reader, Long.MAX_VALUE));
             return;
         }
@@ -873,7 +873,7 @@ public class CUBRIDPreparedStatement extends CUBRIDStatement implements Prepared
             setNull(parameterIndex, java.sql.Types.CLOB);
             return;
         }
-        if (!u_con.brokerSpeaksV13()) {
+        if (!u_con.supportInternalLob()) {
             setClob(parameterIndex, newCfile(reader, length));
             return;
         }
@@ -903,7 +903,7 @@ public class CUBRIDPreparedStatement extends CUBRIDStatement implements Prepared
 
         if (col_info.length == 0) return null;
 
-        return new CUBRIDResultSetMetaData(col_info, u_con.brokerSpeaksV13());
+        return new CUBRIDResultSetMetaData(col_info, u_con.supportInternalLob());
     }
 
     public synchronized void setDate(int parameterIndex, Date x, Calendar cal) throws SQLException {
