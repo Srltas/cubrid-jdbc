@@ -74,7 +74,7 @@ public final class LazyConnectionLobTest {
         assertTrue(((CUBRIDBfile) bfile).isFromInternalLobBroker());
     }
 
-    /* an older broker still gets its own BLOB, the external one, and no BFILE */
+    /** An older broker still gets its own BLOB, the external one, and no BFILE. */
     @Test
     public void anOlderBrokerKeepsItsExternalLob() throws Exception {
         StreamSocket socket = StreamSocket.lazy(UConnection.PROTOCOL_V12);
@@ -87,13 +87,13 @@ public final class LazyConnectionLobTest {
 
         try {
             conn.createBfile();
-            fail("a BFILE on a broker before V13");
+            fail("a BFILE on a broker without internal LOBs");
         } catch (SQLException e) {
             assertEquals(UErrorCode.CAS_ER_VERSION, e.getErrorCode());
         }
     }
 
-    /* a connect that fails says so, instead of passing the broker off as an older one */
+    /** A connect that fails says so, instead of passing the broker off as an older one. */
     @Test
     public void aFailedConnectIsReported() throws Exception {
         StreamSocket socket = StreamSocket.lazy(UConnection.PROTOCOL_V13);
@@ -114,10 +114,10 @@ public final class LazyConnectionLobTest {
         }
     }
 
-    /* the external LOB handle a NEW_LOB reply carries: type, size, locator length, locator */
+    /** The external LOB handle a NEW_LOB reply carries: type, size, locator length, locator. */
     private static byte[] newLobHandle() {
         byte[] locator = "lob:1\0".getBytes(StandardCharsets.US_ASCII);
-        return ByteBuffer.allocate(4 + 8 + 4 + locator.length)
+        return ByteBuffer.allocate(Integer.BYTES + Long.BYTES + Integer.BYTES + locator.length)
                 .putInt(35)
                 .putLong(0)
                 .putInt(locator.length)

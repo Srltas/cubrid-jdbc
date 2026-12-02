@@ -54,13 +54,16 @@ public class CUBRIDBfile implements Blob {
      * =======================================================================
      */
     private CUBRIDConnection conn;
-    /* the handle holds its server's DB type: only a broker of the same kind can read it */
+    /** The handle holds its server's DB type: only a broker of the same kind can read it. */
     private boolean fromInternalLobBroker;
+
     private boolean isWritable;
     private boolean isLobLocator;
     private CUBRIDLobHandle lobHandle;
-    /* the handle's hash, kept for hashCode () after free () drops the handle: a value put in a
-     * HashSet must still be found there */
+    /**
+     * The handle's hash, kept for hashCode() after free() drops the handle: a value put in a
+     * HashSet must still be found there.
+     */
     private final int hash;
 
     private ArrayList<Flushable> streamList = new ArrayList<>();
@@ -326,7 +329,7 @@ public class CUBRIDBfile implements Blob {
         }
         if (obj instanceof CUBRIDBfile) {
             CUBRIDBfile that = (CUBRIDBfile) obj;
-            /* a freed value has no handle left and equals only itself */
+            // After free() the handle is null.
             return lobHandle != null && lobHandle.equals(that.lobHandle);
         }
         return false;

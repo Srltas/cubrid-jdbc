@@ -530,31 +530,9 @@ public class UStatement implements AutoCloseable {
         bindValue(index, UUType.U_TYPE_OBJECT, oid);
     }
 
-    /* Each upload is made for one binding, so it is released if discarded before an execute. */
+    /** Each upload is made for one binding, so it is released if discarded before an execute. */
     public void bindInternalLobUpload(int index, boolean blob, long token, long dataLength) {
-        InternalLobUpload v = internalLobUpload(blob, token, dataLength);
-        bindValue(index, v.type, v.marker);
-        if (errorHandler.getErrorCode() != UErrorCode.ER_NO_ERROR) {
-            relatedConnection.getStream().uploadRelease(Collections.singletonList(token));
-            return;
-        }
-        synchronized (bindParameter) {
-            bindParameter.unsentUploads[index] = token;
-        }
-    }
-
-    /* the marker naming an internal LOB already streamed to the server */
-    public static final class InternalLobUpload {
-        final byte type;
-        final byte[] marker;
-
-        InternalLobUpload(byte type, byte[] marker) {
-            this.type = type;
-            this.marker = marker;
-        }
-    }
-
-    public static InternalLobUpload internalLobUpload(boolean blob, long token, long dataLength) {
+        // The marker names an internal LOB already streamed to the server.
         String marker =
                 "@internal_lob_upload:"
                         + (blob ? "B:" : "C:")
@@ -563,9 +541,17 @@ public class UStatement implements AutoCloseable {
                         + dataLength
                         + ":"
                         + (blob ? dataLength * 8 : dataLength);
-        return new InternalLobUpload(
+        bindValue(
+                index,
                 blob ? UUType.U_TYPE_INTERNAL_BLOB_UPLOAD : UUType.U_TYPE_INTERNAL_CLOB_UPLOAD,
                 marker.getBytes(StandardCharsets.US_ASCII));
+        if (errorHandler.getErrorCode() != UErrorCode.ER_NO_ERROR) {
+            relatedConnection.getStream().uploadRelease(Collections.singletonList(token));
+            return;
+        }
+        synchronized (bindParameter) {
+            bindParameter.unsentUploads[index] = token;
+        }
     }
 
     public void bindBfile(int index, Blob bfile) {
@@ -653,17 +639,21 @@ public class UStatement implements AutoCloseable {
         }
     }
 
-    /* The application closes the statement: no execute will send its unsent uploads. */
+    /** The application closes the statement: no execute will send its unsent uploads. */
     public synchronized void releaseUnsentUploads() {
-        ArrayList<UBindParameter> bindings = new ArrayList<>();
-        if (bindParameter != null) bindings.add(bindParameter);
-        if (batchParameter != null) bindings.addAll(batchParameter);
+        List<UBindParameter> bindings = new ArrayList<>();
+        if (bindParameter != null) {
+            bindings.add(bindParameter);
+        }
+        if (batchParameter != null) {
+            bindings.addAll(batchParameter);
+        }
         releaseUnsentUploads(bindings);
     }
 
-    /* An upload has no reference but its binding, so one no execute sent can go. */
+    /** An upload has no reference but its binding, so one no execute sent can go. */
     private void releaseUnsentUploads(List<UBindParameter> bindings) {
-        ArrayList<Long> tokens = new ArrayList<>();
+        List<Long> tokens = new ArrayList<>();
         for (UBindParameter b : bindings) {
             synchronized (b) {
                 for (int i = 0; i < b.unsentUploads.length; i++) {
@@ -918,7 +908,6 @@ public class UStatement implements AutoCloseable {
         }
         totalTupleNumber = executeResult;
         if (batchParameter != null) {
-            /* the batch is dropped without being executed */
             releaseUnsentUploads(batchParameter);
         }
         batchParameter = null;
@@ -965,7 +954,7 @@ public class UStatement implements AutoCloseable {
             inBuffer = relatedConnection.send_recv_msg();
         }
         if (bindParameter != null) {
-            /* the CAS holds the uploads it bound now, and releases them with the statement */
+            // The CAS holds the uploads it bound now, and releases them with the statement.
             synchronized (bindParameter) {
                 Arrays.fill(bindParameter.unsentUploads, 0);
             }
@@ -2581,7 +2570,7 @@ public class UStatement implements AutoCloseable {
             case UUType.U_TYPE_CFILE:
                 return inBuffer.readCfile(dataSize, relatedConnection.cubridcon);
             case UUType.U_TYPE_BLOB:
-                /* arrives as a locator or inline content; only a server with internal LOBs sends it */
+                // A locator or inline content; only a server with internal LOBs sends it.
                 return inBuffer.readInternalBlob(dataSize, relatedConnection.cubridcon);
             case UUType.U_TYPE_CLOB:
                 return inBuffer.readInternalClob(dataSize, relatedConnection.cubridcon);

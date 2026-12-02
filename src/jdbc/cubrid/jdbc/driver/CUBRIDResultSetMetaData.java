@@ -36,6 +36,7 @@ import cubrid.jdbc.jci.UJCIUtil;
 import cubrid.jdbc.jci.UUType;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.util.Locale;
 
 /**
@@ -63,8 +64,10 @@ public class CUBRIDResultSetMetaData implements ResultSetMetaData {
         this(col_info, true);
     }
 
-    /* internalLob is false for a broker before PROTOCOL_V13, which calls the external-file LOBs
-     * BLOB/CLOB */
+    /**
+     * A broker without internal LOBs (internalLob false) still calls its external-file LOBs
+     * BLOB/CLOB.
+     */
     CUBRIDResultSetMetaData(UColumnInfo[] col_info, boolean internalLob) {
         col_name = new String[col_info.length];
         col_type = new int[col_info.length];
@@ -434,13 +437,13 @@ public class CUBRIDResultSetMetaData implements ResultSetMetaData {
 
                 case UUType.U_TYPE_BFILE:
                     col_type_name[i] = internalLob ? "BFILE" : "BLOB";
-                    col_type[i] = java.sql.Types.BLOB;
+                    col_type[i] = Types.BLOB;
                     ele_type[i] = -1;
                     break;
 
                 case UUType.U_TYPE_CFILE:
                     col_type_name[i] = internalLob ? "CFILE" : "CLOB";
-                    col_type[i] = java.sql.Types.CLOB;
+                    col_type[i] = Types.CLOB;
                     ele_type[i] = -1;
                     break;
 

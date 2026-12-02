@@ -47,7 +47,7 @@ public final class UStream {
     /* The core bounds one download read by this, whatever was asked. */
     public static final int READ_MAX_CHUNK = 1024 * 1024;
 
-    /* The CAS takes at most this many tokens in one STREAM_UPLOAD_RELEASE. */
+    /** The CAS takes at most this many tokens in one STREAM_UPLOAD_RELEASE. */
     private static final int UPLOAD_RELEASE_MAX = 1024;
 
     /* The flags byte of INIT and the download requests, and the flags download replies carry. */
@@ -209,9 +209,10 @@ public final class UStream {
                         UInputBuffer::getResCode);
     }
 
-    /* Drops internal LOB uploads a statement discarded before any execute bound them, at most
-     * UPLOAD_RELEASE_MAX tokens a request; the CAS keeps one an open statement binds. Stops at the
-     * first request that fails. */
+    /**
+     * Sends at most UPLOAD_RELEASE_MAX tokens a request and stops at the first request that fails;
+     * the CAS keeps one an open statement binds.
+     */
     // UFunctionCode.STREAM_UPLOAD_RELEASE
     public int uploadRelease(final List<Long> tokens) {
         int result = 0;

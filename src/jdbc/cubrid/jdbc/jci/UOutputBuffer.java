@@ -120,7 +120,7 @@ class UOutputBuffer {
         return 5;
     }
 
-    /* a type code, in the broker's numbering */
+    /** A type code, in the broker's numbering. */
     int addType(byte type) throws IOException {
         return addByte(u_con.typeForBroker(type));
     }

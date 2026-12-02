@@ -369,7 +369,7 @@ public class CUBRIDResultSet implements ResultSet {
         if (obj != null && obj instanceof Clob) {
             checkGetXXXError();
             if (obj instanceof CUBRIDClob) {
-                /* one read: length () of a multi-byte value would read it once more */
+                // One read: length() of a multi-byte value would read it once more.
                 return ((CUBRIDClob) obj).readAll();
             }
             Clob clob = (Clob) obj;
@@ -1883,7 +1883,7 @@ public class CUBRIDResultSet implements ResultSet {
         byte type = column_info[columnIndex - 1].getColumnType();
         if ((type == UUType.U_TYPE_BLOB || type == UUType.U_TYPE_CLOB)
                 && (value instanceof Blob || value instanceof Clob)) {
-            /* as on develop: a row update goes through the object, which takes no internal LOB */
+            // A row update goes through the object, which takes no internal LOB.
             throw CUBRIDException.notSupported();
         }
 

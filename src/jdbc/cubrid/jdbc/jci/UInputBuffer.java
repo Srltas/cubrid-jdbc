@@ -494,21 +494,23 @@ class UInputBuffer {
         }
     }
 
-    /*
-     * An internal LOB column carries a reference, not content: the value's byte length followed by the locator
-     * that names it.  The bytes are pulled afterwards over STREAM_READ_*, so nothing of the value is buffered here.
+    /**
+     * An internal LOB column carries its content (a value with no storage behind it) or a
+     * reference: the value's byte length followed by the locator that names it. A referenced
+     * value's bytes are pulled afterwards over STREAM_READ_*, so nothing of it is buffered here.
      */
     CUBRIDBlob readInternalBlob(int dataSize, CUBRIDConnection conn) throws UJciException {
         try {
             byte wireKind = readByte();
             if (wireKind == UConnection.INTERNAL_LOB_WIRE_INLINE) {
-                return new CUBRIDBlob(conn, readBytes(dataSize - 1));
+                return new CUBRIDBlob(conn, readBytes(dataSize - Byte.BYTES));
             }
-            if (wireKind != UConnection.INTERNAL_LOB_WIRE_REF || dataSize < 1 + 8) {
+            if (wireKind != UConnection.INTERNAL_LOB_WIRE_REF
+                    || dataSize < Byte.BYTES + Long.BYTES) {
                 throw uconn.createJciException(UErrorCode.ER_COMMUNICATION);
             }
             long byteLength = readLong();
-            byte[] locator = readBytes(dataSize - 1 - 8);
+            byte[] locator = readBytes(dataSize - Byte.BYTES - Long.BYTES);
             return new CUBRIDBlob(conn, byteLength, locator);
         } catch (UJciException e) {
             throw e;
@@ -522,13 +524,14 @@ class UInputBuffer {
             String charset = conn.getUConnection().getCharset();
             byte wireKind = readByte();
             if (wireKind == UConnection.INTERNAL_LOB_WIRE_INLINE) {
-                return new CUBRIDClob(conn, readBytes(dataSize - 1), charset);
+                return new CUBRIDClob(conn, readBytes(dataSize - Byte.BYTES), charset);
             }
-            if (wireKind != UConnection.INTERNAL_LOB_WIRE_REF || dataSize < 1 + 8) {
+            if (wireKind != UConnection.INTERNAL_LOB_WIRE_REF
+                    || dataSize < Byte.BYTES + Long.BYTES) {
                 throw uconn.createJciException(UErrorCode.ER_COMMUNICATION);
             }
             long byteLength = readLong();
-            byte[] locator = readBytes(dataSize - 1 - 8);
+            byte[] locator = readBytes(dataSize - Byte.BYTES - Long.BYTES);
             return new CUBRIDClob(conn, byteLength, locator, charset);
         } catch (UJciException e) {
             throw e;

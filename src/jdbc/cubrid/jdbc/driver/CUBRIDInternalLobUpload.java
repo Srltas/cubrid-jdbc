@@ -50,9 +50,8 @@ import java.sql.Blob;
 import java.sql.Clob;
 import java.sql.SQLException;
 import java.util.Arrays;
-import java.util.Collections;
-import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Uploads a BLOB/CLOB bind value through the connection's stream session; {@link #finish()} ends
@@ -66,74 +65,56 @@ import java.util.Set;
  */
 class CUBRIDInternalLobUpload {
     static final long MAX_LENGTH = 0x100000000L;
+
+    /** STREAM_KIND_INTERNAL_LOB, as the engine's internal_lob_stream_kind.h defines it. */
     private static final int STREAM_KIND = 1;
+
     private static final int CONFIG_VERSION = 1;
     private static final int CHUNK_SIZE = 1024 * 1024;
 
-    private final CUBRIDConnection conn;
-    private final boolean blob;
-    private byte[] chunk = null;
-    private int filled = 0;
-    private long sent = 0; // bytes out of the chunk: sent, or spilled while held
-    private boolean started = false;
-    private boolean finished = false;
-    private boolean aborted = false;
-    private long session = 0;
-    private long token = 0;
-    private final boolean held;
-    private File spill = null;
-    private Spill spillRef = null;
-
-    /* the spill of a held value dropped without being freed, deleted after it is collected */
+    /** The spill of a held value dropped without being freed, deleted after it is collected. */
     private static final ReferenceQueue<CUBRIDInternalLobUpload> DROPPED = new ReferenceQueue<>();
-    private static final Set<Spill> SPILLS = Collections.synchronizedSet(new HashSet<>());
 
-    private static final class Spill extends PhantomReference<CUBRIDInternalLobUpload> {
-        private final File file;
-
-        Spill(CUBRIDInternalLobUpload owner, File file) {
-            super(owner, DROPPED);
-            this.file = file;
-        }
-    }
+    private static final Set<Spill> SPILLS = ConcurrentHashMap.newKeySet();
 
     static {
-        /* a spill still on disk at exit belongs to a value nobody freed */
+        // A spill still on disk at exit belongs to a value nobody freed.
         Runtime.getRuntime()
-                .addShutdownHook(
-                        new Thread() {
-                            @Override
-                            public void run() {
-                                synchronized (SPILLS) {
-                                    for (Spill s : SPILLS) {
-                                        s.file.delete();
-                                    }
-                                }
-                            }
-                        });
+                .addShutdownHook(new Thread(() -> SPILLS.forEach(s -> s.file.delete())));
     }
 
-    CUBRIDInternalLobUpload(CUBRIDConnection conn, boolean blob) {
+    private final CUBRIDConnection conn;
+    private final boolean blob;
+    private final boolean held;
+    private byte[] chunk;
+    private int filled;
+
+    /** Bytes out of the chunk: sent, or spilled while held. */
+    private long sent;
+
+    private boolean started;
+    private boolean finished;
+    private boolean aborted;
+    private long session;
+    private long token;
+    private File spill;
+    private Spill spillRef;
+
+    private CUBRIDInternalLobUpload(CUBRIDConnection conn, boolean blob) {
         this(conn, blob, false);
     }
 
-    /* held: a createBlob ()/createClob () value, sent only when it is bound */
+    /** Held: a createBlob() or createClob() value, sent only when it is bound. */
     CUBRIDInternalLobUpload(CUBRIDConnection conn, boolean blob, boolean held) {
         this.conn = conn;
         this.blob = blob;
         this.held = held;
     }
 
-    long length() {
-        return sent + filled;
-    }
-
-    boolean isBlob() {
-        return blob;
-    }
-
-    /* The upload a BLOB/CLOB parameter binds: a value made by createBlob ()/createClob () sends a
-     * copy of what it holds, any other value is streamed now. */
+    /**
+     * The upload a BLOB/CLOB parameter binds: a value made by createBlob() or createClob() sends a
+     * copy of what it holds, any other value is streamed now.
+     */
     static CUBRIDInternalLobUpload of(CUBRIDConnection conn, Object value) throws SQLException {
         CUBRIDInternalLobUpload made = null;
         if (value instanceof CUBRIDBlob) {
@@ -143,7 +124,7 @@ class CUBRIDInternalLobUpload {
         }
         if (made != null) {
             if (made.conn != conn) {
-                /* its token means something only in the session of the connection that made it */
+                // Its token means something only in the session of the connection that made it.
                 throw conn.createCUBRIDException(CUBRIDJDBCErrorCode.invalid_value, null);
             }
             if (value instanceof CUBRIDClob) {
@@ -152,7 +133,7 @@ class CUBRIDInternalLobUpload {
             return made.send();
         }
         if (value instanceof CUBRIDClob) {
-            /* the stored bytes as they are, not decoded and encoded again */
+            // The stored bytes as they are, not decoded and encoded again.
             return fromStream(conn, false, ((CUBRIDClob) value).getAsciiStream(), -1);
         }
         if (value instanceof Clob) {
@@ -161,7 +142,7 @@ class CUBRIDInternalLobUpload {
         return fromStream(conn, true, ((Blob) value).getBinaryStream(), -1);
     }
 
-    /* Streams in as one value and returns it finished; length < 0 reads to the end. */
+    /** Streams in as one value and returns it finished; length < 0 reads to the end. */
     static CUBRIDInternalLobUpload fromStream(
             CUBRIDConnection conn, boolean blob, InputStream in, long length) throws SQLException {
         CUBRIDInternalLobUpload upload = new CUBRIDInternalLobUpload(conn, blob);
@@ -191,7 +172,7 @@ class CUBRIDInternalLobUpload {
         } catch (IOException e) {
             throw conn.createCUBRIDException(CUBRIDJDBCErrorCode.ioexception_in_stream, e);
         } finally {
-            /* any failure, a RuntimeException from the caller's stream too, must free the session */
+            // Any failure, a RuntimeException from the caller's stream too, must free the session.
             if (!done) {
                 upload.abort();
             }
@@ -199,7 +180,6 @@ class CUBRIDInternalLobUpload {
         return upload;
     }
 
-    /* Like fromStream (), encoding the characters with the connection charset. */
     static CUBRIDInternalLobUpload fromReader(CUBRIDConnection conn, Reader reader, long length)
             throws SQLException {
         CUBRIDInternalLobUpload upload = new CUBRIDInternalLobUpload(conn, false);
@@ -227,7 +207,7 @@ class CUBRIDInternalLobUpload {
             if (length >= 0 && read != length) {
                 throw new IOException("the reader ended before its length");
             }
-            /* also encodes a dangling high surrogate, and finishes the upload */
+            // Also encodes a dangling high surrogate, and finishes the upload.
             w.close();
             done = true;
         } catch (IOException e) {
@@ -241,6 +221,14 @@ class CUBRIDInternalLobUpload {
             }
         }
         return upload;
+    }
+
+    long length() {
+        return sent + filled;
+    }
+
+    boolean isBlob() {
+        return blob;
     }
 
     boolean isFinished() {
@@ -262,7 +250,7 @@ class CUBRIDInternalLobUpload {
         }
         while (len > 0) {
             if (held && (chunk == null || filled + len > chunk.length)) {
-                /* grown as it fills, so many small held values stay small */
+                // Grown as it fills, so many small held values stay small.
                 long size = Math.max(filled + (long) len, chunk == null ? 0 : 2L * chunk.length);
                 chunk =
                         Arrays.copyOf(
@@ -284,11 +272,13 @@ class CUBRIDInternalLobUpload {
         }
     }
 
-    /* Ends the stream session and returns the upload token; later calls return the same token.
-     * A held value is only sealed here: send () uploads it for each binding. */
+    /**
+     * Ends the stream session and returns the upload token; later calls return the same token. A
+     * held value is only sealed here: send() uploads it for each binding.
+     */
     synchronized long finish() throws SQLException {
         if (aborted) {
-            /* a failed or freed value has no upload to bind */
+            // A failed or freed value has no upload to bind.
             throw conn.createCUBRIDException(CUBRIDJDBCErrorCode.invalid_value, null);
         }
         if (finished) {
@@ -319,14 +309,15 @@ class CUBRIDInternalLobUpload {
         return token;
     }
 
-    /* A held value keeps its bytes until it is freed, sealed or not. */
+    /** A held value keeps its bytes until it is freed, sealed or not. */
     synchronized void abort() {
         if (finished && !held) {
             return;
         }
         synchronized (conn) {
-            /* only while the server still holds it: after a refusal ended the upload or a lost reply
-             * closed the socket, an ABORT would fail, or reconnect to a new CAS, just to fail there */
+            // Only while the server still holds it: after a refusal ended the upload or a lost
+            // reply closed the socket, an ABORT would fail, or reconnect to a new CAS, just to fail
+            // there.
             if (started
                     && conn.getStreamSessionCount() == session
                     && conn.u_con != null
@@ -334,7 +325,7 @@ class CUBRIDInternalLobUpload {
                 try {
                     conn.streamAbort();
                 } catch (SQLException ignored) {
-                    // the caller reports the error that made it give up
+                    // The caller reports the error that made it give up.
                 }
             }
         }
@@ -360,7 +351,7 @@ class CUBRIDInternalLobUpload {
                 }
             }
 
-            /* closing the stream finishes the value, freeing the connection's stream session */
+            // A writer over this stream finishes the value by closing it.
             @Override
             public void close() throws IOException {
                 try {
@@ -376,9 +367,9 @@ class CUBRIDInternalLobUpload {
         if (started) {
             return;
         }
-        /* version, type, then both lengths, unknown until the value is finished */
+        // The type is 0 for a BLOB, 1 for a CLOB; both lengths are unknown until the value ends.
         byte[] config =
-                ByteBuffer.allocate(24)
+                ByteBuffer.allocate(Integer.BYTES * 2 + Long.BYTES * 2)
                         .putInt(CONFIG_VERSION)
                         .putInt(blob ? 0 : 1)
                         .putLong(-1)
@@ -386,18 +377,17 @@ class CUBRIDInternalLobUpload {
                         .array();
         synchronized (conn) {
             conn.streamInit(STREAM_KIND, config);
-            /* a new session: an upload that holds the count of an earlier one can tell it is gone */
             conn.u_con.noteStreamSessionChange();
             session = conn.getStreamSessionCount();
         }
         if (chunk == null) {
-            /* a held value keeps the bytes it has not spilled */
+            // A held value keeps the bytes it has not spilled.
             chunk = new byte[CHUNK_SIZE];
         }
         started = true;
     }
 
-    /* A transaction end drops the session; once another one opens, the bytes would go into it. */
+    /** A transaction end drops the session; once another one opens, the bytes would go into it. */
     private void checkSession() throws SQLException {
         if (conn.getStreamSessionCount() != session) {
             throw conn.createCUBRIDException(CUBRIDJDBCErrorCode.lob_is_not_writable, null);
@@ -425,12 +415,12 @@ class CUBRIDInternalLobUpload {
                     SPILLS.remove(r);
                     ((Spill) r).file.delete();
                 }
-                /* owner-only on POSIX, unlike File.createTempFile */
+                // Owner-only on POSIX, unlike File.createTempFile.
                 spill = Files.createTempFile("cubrid_lob", null).toFile();
                 spillRef = new Spill(this, spill);
                 SPILLS.add(spillRef);
             }
-            /* opened per chunk, so a value waiting to be bound holds no file handle */
+            // Opened per chunk, so a value waiting to be bound holds no file handle.
             try (OutputStream out = new FileOutputStream(spill, true)) {
                 out.write(chunk, 0, filled);
             }
@@ -442,8 +432,8 @@ class CUBRIDInternalLobUpload {
         filled = 0;
     }
 
-    /* A held value, sealed and sent as a new upload: the spill first, then the chunk. */
-    synchronized CUBRIDInternalLobUpload send() throws SQLException {
+    /** A held value, sealed and sent as a new upload: the spill first, then the chunk. */
+    private synchronized CUBRIDInternalLobUpload send() throws SQLException {
         finish();
         CUBRIDInternalLobUpload copy = new CUBRIDInternalLobUpload(conn, blob);
         boolean done = false;
@@ -479,6 +469,15 @@ class CUBRIDInternalLobUpload {
             spill.delete();
             spill = null;
             spillRef = null;
+        }
+    }
+
+    private static final class Spill extends PhantomReference<CUBRIDInternalLobUpload> {
+        private final File file;
+
+        Spill(CUBRIDInternalLobUpload owner, File file) {
+            super(owner, DROPPED);
+            this.file = file;
         }
     }
 }

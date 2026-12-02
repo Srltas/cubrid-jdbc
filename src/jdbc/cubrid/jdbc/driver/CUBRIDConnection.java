@@ -60,6 +60,7 @@ import java.sql.Statement;
 import java.sql.Struct;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.Executor;
@@ -78,6 +79,12 @@ public class CUBRIDConnection implements Connection {
 
     public static final int CAS_CHANGE_MODE_AUTO = 1;
     public static final int CAS_CHANGE_MODE_KEEP = 2;
+
+    /**
+     * At most this many Clob readers stay open between getSubString() windows, as each holds a
+     * server handle.
+     */
+    private static final int SEQ_READERS = 4;
 
     UConnection u_con;
     String user;
@@ -100,10 +107,8 @@ public class CUBRIDConnection implements Connection {
     protected UPreparedStatementCache<String, PreparedStatement> prepStmtCache;
     private int savepointIdCounter = 0;
     private SQLWarning warnings;
-    /* Clob readers kept open between getSubString () windows, least recently used first; each
-     * holds a server handle, so only a few are kept */
-    private static final int SEQ_READERS = 4;
-    private final ArrayList<Reader> seqReaders = new ArrayList<>();
+    /** Clob readers kept open between getSubString() windows, least recently used first. */
+    private final List<Reader> seqReaders = new ArrayList<>();
 
     /*
      * 3.0 ArrayList savepoints; int sv_count, sv_id; String sv_name; private
@@ -751,8 +756,8 @@ public class CUBRIDConnection implements Connection {
         }
     }
 
-    /*
-     * The Clob readers kept between getSubString () windows each hold a download handle in this
+    /**
+     * The Clob readers kept between getSubString() windows each hold a download handle in this
      * UConnection's transaction, which a pool hands on with it.
      */
     private void closeSeqReaders() {
@@ -765,7 +770,7 @@ public class CUBRIDConnection implements Connection {
             try {
                 in.close();
             } catch (IOException e) {
-                /* a handle the release could not drop goes with its transaction */
+                // A handle the release could not drop goes with its transaction.
             }
         }
     }
@@ -937,45 +942,44 @@ public class CUBRIDConnection implements Connection {
         outRs.add(rs);
     }
 
-    /* JDK 1.6. Its bytes are held in the driver and sent when it is bound (or its stream is
-     * closed), so other statements may run while it is filled. A pre-V13 broker gets an
-     * external LOB, its only BLOB. */
+    /* JDK 1.6 */
+    @Override
     public Blob createBlob() throws SQLException {
         checkIsOpen();
         if (!brokerHasInternalLob()) {
             return new CUBRIDBfile(this);
         }
-        Blob blob = new CUBRIDBlob(this);
-        return blob;
+        return new CUBRIDBlob(this);
     }
 
-    /* JDK 1.6. Held and sent like createBlob (). */
+    /* JDK 1.6 */
+    @Override
     public Clob createClob() throws SQLException {
         checkIsOpen();
         if (!brokerHasInternalLob()) {
             return new CUBRIDCfile(this, getUConnection().getCharset());
         }
-        Clob clob = new CUBRIDClob(this, getUConnection().getCharset());
-        return clob;
+        return new CUBRIDClob(this, getUConnection().getCharset());
     }
 
-    /* an external LOB (BFILE): its bytes live in a file outside the database. A pre-V13 broker has
-     * no BFILE (its BLOB is this LOB, through createBlob ()), so it is refused there. */
+    /**
+     * Creates an external LOB (BFILE), whose bytes live in a file outside the database. A broker
+     * without internal LOBs has no BFILE (its BLOB is this LOB, through createBlob()), so it is
+     * refused there.
+     */
     public Blob createBfile() throws SQLException {
         checkIsOpen();
         checkBrokerHasFileLob();
         return new CUBRIDBfile(this);
     }
 
-    /* an external LOB (CFILE), refused by a pre-V13 broker like createBfile () */
+    /** Creates an external LOB (CFILE); refused where createBfile() is. */
     public Clob createCfile() throws SQLException {
         checkIsOpen();
         checkBrokerHasFileLob();
         return new CUBRIDCfile(this, getUConnection().getCharset());
     }
 
-    /* The broker's protocol picks the LOB kind, and a lazy connection learns it with its first
-     * request: before any, it connects here, so that a V13 broker is not taken for an older one. */
     private boolean brokerHasInternalLob() throws SQLException {
         synchronized (u_con) {
             if (u_con.learnBrokerProtocol()) {
@@ -1060,7 +1064,7 @@ public class CUBRIDConnection implements Connection {
         return pstmt;
     }
 
-    /* in is kept now; past SEQ_READERS the least recently used is closed and its Clob reopens */
+    /** Keeps in; past SEQ_READERS the least recently used is closed and its Clob reopens. */
     void keepSeqReader(Reader in) {
         Reader evicted = null;
         synchronized (seqReaders) {
@@ -1074,12 +1078,12 @@ public class CUBRIDConnection implements Connection {
             try {
                 evicted.close();
             } catch (IOException e) {
-                /* a handle the release could not drop goes with its transaction */
+                // A handle the release could not drop goes with its transaction.
             }
         }
     }
 
-    /* whether in is still kept; if so it becomes the most recently used */
+    /** Whether in is still kept; if so it becomes the most recently used. */
     boolean touchSeqReader(Reader in) {
         synchronized (seqReaders) {
             if (!seqReaders.remove(in)) {
@@ -1261,7 +1265,6 @@ public class CUBRIDConnection implements Connection {
         return result;
     }
 
-    /* an upload compares it to tell its session was dropped or replaced */
     synchronized long getStreamSessionCount() {
         return u_con.getStreamSessionCount();
     }

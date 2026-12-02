@@ -116,10 +116,14 @@ public abstract class UConnection {
      * PROTOCOL_V13 (engine) and src/cci/broker_cas_protocol.h's PROTOCOL_V13 (CCI). */
     public static final int PROTOCOL_V13 = 13;
 
-    /* Leading byte of every BLOB/CLOB column sent to a PROTOCOL_V13 driver: it says whether the payload is a
-     * reference to stored content or the content itself.  The column type alone cannot distinguish them,
-     * because a scalar function result (CHAR_TO_CLOB('x')) is a LOB value with no storage behind it. */
+    /**
+     * Leading byte of every BLOB/CLOB column sent to a PROTOCOL_V13 driver: it says whether the
+     * payload is a reference to stored content or the content itself. The column type alone cannot
+     * distinguish them, because a scalar function result (CHAR_TO_CLOB('x')) is a LOB value with no
+     * storage behind it.
+     */
     public static final byte INTERNAL_LOB_WIRE_INLINE = 0;
+
     public static final byte INTERNAL_LOB_WIRE_REF = 1;
 
     /* Current protocol version */
@@ -257,9 +261,11 @@ public abstract class UConnection {
 
     private final UStream stream = new UStream(this);
 
-    /* Bumped whenever a server stream session may start or end, so an upload in progress can tell its
-     * session is gone instead of writing into one opened later (by a COPY, say). */
-    private long streamSessionCount = 0;
+    /**
+     * Bumped whenever a server stream session may start or end, so an upload in progress can tell
+     * its session is gone instead of writing into one opened later (by a COPY, say).
+     */
+    private long streamSessionCount;
 
     // jci 3.0
 
@@ -1763,9 +1769,11 @@ public abstract class UConnection {
         return isConnectedToCubrid() && protocolVersion >= PROTOCOL_V11;
     }
 
-    /* XA, DataSource and useLazyConnection connect with the first request, so the broker's protocol
+    /**
+     * XA, DataSource and useLazyConnection connect with the first request, so the broker's protocol
      * is unknown while nothing has been sent: connect now. False, with the error kept, when the
-     * connect fails. */
+     * connect fails.
+     */
     public synchronized boolean learnBrokerProtocol() {
         errorHandler = new UError(this);
 
@@ -1907,7 +1915,7 @@ public abstract class UConnection {
         streamSessionCount++;
     }
 
-    /* a transaction end drops the stream session; in autocommit every execute ends one */
+    /** A transaction end drops the stream session; in autocommit every execute ends one. */
     void noteRequest(UFunctionCode code) {
         switch (code) {
             case END_TRANSACTION:
@@ -2034,15 +2042,19 @@ public abstract class UConnection {
         return protocolVersion;
     }
 
-    /* Internal BLOB/CLOB came with PROTOCOL_V13, and BFILE/CFILE with them for the external-file
-     * LOBs; an older broker has only its external-file BLOB/CLOB, so the driver works with it as
-     * before them. */
+    /**
+     * Internal BLOB/CLOB came with PROTOCOL_V13; an older broker has only its external-file
+     * BLOB/CLOB.
+     */
     public boolean supportInternalLob() {
         return protocolVersion >= PROTOCOL_V13;
     }
 
-    /* A broker before V13 numbers its external-file BLOB/CLOB 23/24, which this driver keeps as
-     * BFILE/CFILE (35/36). Every type code read from or sent to such a broker swaps the two pairs. */
+    /**
+     * A broker without internal LOBs numbers its external-file BLOB/CLOB 23/24, which this driver
+     * keeps as BFILE/CFILE (35/36). Every type code read from or sent to such a broker swaps the
+     * two pairs.
+     */
     byte typeForBroker(byte type) {
         if (supportInternalLob()) {
             return type;
@@ -2061,9 +2073,11 @@ public abstract class UConnection {
         }
     }
 
-    /* BFILE/CFILE came with PROTOCOL_V13. An older broker's external LOB is its BLOB/CLOB, made by
-     * createBlob/createClob, so a BFILE/CFILE asked of it is a version mismatch. A lazy connection
-     * connects first; a connect that fails refuses with its own error. */
+    /**
+     * BFILE/CFILE came with PROTOCOL_V13. An older broker's external LOB is its BLOB/CLOB, made by
+     * createBlob/createClob, so a BFILE/CFILE asked of it is a version mismatch; a connect that
+     * fails refuses with its own error.
+     */
     public synchronized boolean refuseFileLob() {
         if (!learnBrokerProtocol()) {
             return true;

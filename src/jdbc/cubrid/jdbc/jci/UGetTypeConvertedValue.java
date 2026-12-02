@@ -438,13 +438,12 @@ public abstract class UGetTypeConvertedValue {
         throw new UJciException(UErrorCode.ER_TYPE_CONVERSION);
     }
 
-    private static final char[] HEX_DIGITS = "0123456789abcdef".toCharArray();
-
-    /* lowercase hex, two digits per byte; linear, as a BLOB can be large */
+    /** Lowercase hex, two digits per byte. */
     public static String getHexaDecimalString(byte[] data) {
         StringBuilder sb = new StringBuilder(data.length * 2);
-        for (int i = 0; i < data.length; i++) {
-            sb.append(HEX_DIGITS[(data[i] >> 4) & 0x0f]).append(HEX_DIGITS[data[i] & 0x0f]);
+        for (byte b : data) {
+            sb.append(Character.forDigit((b >> 4) & 0x0f, 16))
+                    .append(Character.forDigit(b & 0x0f, 16));
         }
         return sb.toString();
     }

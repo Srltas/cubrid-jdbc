@@ -729,18 +729,17 @@ public class CUBRIDPreparedStatement extends CUBRIDStatement implements Prepared
         throw CUBRIDException.notSupported();
     }
 
-    /* A Bfile binds its external handle; any other Blob is bound as an internal LOB upload.
-     * A pre-V13 broker has only the external LOB, so every Blob binds as one there. */
+    @Override
     public void setBlob(int parameterIndex, Blob x) throws SQLException {
         checkIsOpen();
         if (x == null) {
-            setNull(parameterIndex, java.sql.Types.BLOB);
+            setNull(parameterIndex, Types.BLOB);
             return;
         }
         if (x instanceof CUBRIDBfile || !u_con.supportInternalLob()) {
             if (x instanceof CUBRIDBfile
                     && ((CUBRIDBfile) x).isFromInternalLobBroker() != u_con.supportInternalLob()) {
-                /* a handle made through a broker of the other kind: its server would store NULL */
+                // A handle made through a broker of the other kind: its server would store NULL.
                 throw con.createCUBRIDException(CUBRIDJDBCErrorCode.invalid_value, null);
             }
             synchronized (u_stmt) {
@@ -753,11 +752,11 @@ public class CUBRIDPreparedStatement extends CUBRIDStatement implements Prepared
         bindInternalLobUpload(parameterIndex, CUBRIDInternalLobUpload.of(con, x));
     }
 
-    /* Same as setBlob (Blob), with a Cfile in place of a Bfile. */
+    @Override
     public void setClob(int parameterIndex, Clob x) throws SQLException {
         checkIsOpen();
         if (x == null) {
-            setNull(parameterIndex, java.sql.Types.CLOB);
+            setNull(parameterIndex, Types.CLOB);
             return;
         }
         if (x instanceof CUBRIDCfile || !u_con.supportInternalLob()) {
@@ -786,7 +785,7 @@ public class CUBRIDPreparedStatement extends CUBRIDStatement implements Prepared
         checkBindError();
     }
 
-    /* JDBC wants an SQLException for a negative length */
+    /** JDBC wants an SQLException for a negative length. */
     private void checkStreamLength(long length) throws SQLException {
         if (length < 0) {
             throw con.createCUBRIDException(CUBRIDJDBCErrorCode.negative_value_for_length, null);
@@ -796,7 +795,7 @@ public class CUBRIDPreparedStatement extends CUBRIDStatement implements Prepared
         }
     }
 
-    /* A pre-V13 broker takes a stream into a new external LOB, as before internal LOBs. */
+    /** A broker without internal LOBs takes a stream into a new external LOB. */
     private Blob newBfile(InputStream in, long length) throws SQLException {
         Blob blob = new CUBRIDBfile(con);
         OutputStream out = blob.setBinaryStream(1);
@@ -820,10 +819,11 @@ public class CUBRIDPreparedStatement extends CUBRIDStatement implements Prepared
     }
 
     /* JDK 1.6 */
+    @Override
     public void setBlob(int parameterIndex, InputStream inputStream) throws SQLException {
         checkIsOpen();
         if (inputStream == null) {
-            setNull(parameterIndex, java.sql.Types.BLOB);
+            setNull(parameterIndex, Types.BLOB);
             return;
         }
         if (!u_con.supportInternalLob()) {
@@ -835,12 +835,13 @@ public class CUBRIDPreparedStatement extends CUBRIDStatement implements Prepared
     }
 
     /* JDK 1.6 */
+    @Override
     public void setBlob(int parameterIndex, InputStream inputStream, long length)
             throws SQLException {
         checkIsOpen();
         checkStreamLength(length);
         if (inputStream == null) {
-            setNull(parameterIndex, java.sql.Types.BLOB);
+            setNull(parameterIndex, Types.BLOB);
             return;
         }
         if (!u_con.supportInternalLob()) {
@@ -852,10 +853,11 @@ public class CUBRIDPreparedStatement extends CUBRIDStatement implements Prepared
     }
 
     /* JDK 1.6 */
+    @Override
     public void setClob(int parameterIndex, Reader reader) throws SQLException {
         checkIsOpen();
         if (reader == null) {
-            setNull(parameterIndex, java.sql.Types.CLOB);
+            setNull(parameterIndex, Types.CLOB);
             return;
         }
         if (!u_con.supportInternalLob()) {
@@ -866,11 +868,12 @@ public class CUBRIDPreparedStatement extends CUBRIDStatement implements Prepared
     }
 
     /* JDK 1.6 */
+    @Override
     public void setClob(int parameterIndex, Reader reader, long length) throws SQLException {
         checkIsOpen();
         checkStreamLength(length);
         if (reader == null) {
-            setNull(parameterIndex, java.sql.Types.CLOB);
+            setNull(parameterIndex, Types.CLOB);
             return;
         }
         if (!u_con.supportInternalLob()) {
