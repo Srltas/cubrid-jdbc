@@ -86,9 +86,12 @@ public abstract class UUType {
     public static final byte U_TYPE_RESULTSET = 20;
     public static final byte U_TYPE_BIGINT = 21;
     public static final byte U_TYPE_DATETIME = 22;
-    /* as on 11.4/develop; a broker before V13 sends its external-file BLOB/CLOB as 23/24, which
-     * UConnection.typeForBroker() turns into BFILE/CFILE */
+    /**
+     * The same numbers a broker without internal LOBs gives its external-file BLOB/CLOB, which
+     * UConnection.typeForBroker() turns into BFILE/CFILE.
+     */
     public static final byte U_TYPE_BLOB = 23;
+
     public static final byte U_TYPE_CLOB = 24;
     public static final byte U_TYPE_ENUM = 25;
     public static final byte U_TYPE_USHORT = 26;

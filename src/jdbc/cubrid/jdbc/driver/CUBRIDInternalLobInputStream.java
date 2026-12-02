@@ -37,6 +37,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.sql.SQLException;
+import java.util.Objects;
 
 /**
  * A forward-only stream over an internal LOB value.
@@ -48,38 +49,35 @@ import java.sql.SQLException;
  */
 class CUBRIDInternalLobInputStream extends InputStream {
     private static final int CHUNK_SIZE = 128 * 1024;
-    /* STREAM_KIND_INTERNAL_LOB_READ; config: version (int), 0 (int), start offset (long), locator */
+
+    /** STREAM_KIND_INTERNAL_LOB_READ, as the engine's internal_lob_stream_kind.h defines it. */
     private static final int STREAM_KIND_INTERNAL_LOB_READ = 4;
+
     private static final int READ_CONFIG_VERSION = 1;
 
     private final UConnection uconn;
     private final byte[] locator;
     private final long totalLength;
     private final long startOffset;
-    /* Absolute byte position (exclusive) at which this stream stops; totalLength when unbounded. Lets
-     * getBinaryStream(pos, length) hand back a stream exactly `length` units long, per JDBC 4.0. */
+
+    /** Absolute byte position, exclusive, where the stream stops; totalLength when unbounded. */
     private final long endLimit;
 
-    private long handle = 0;
-    private boolean opened = false;
-    private boolean eof = false;
-    private long delivered = 0;
-    private byte[] chunk = null;
-    private int chunkPos = 0;
-    private int chunkLen = 0;
-    private boolean closed = false;
-
-    CUBRIDInternalLobInputStream(UConnection uconn, byte[] locator, long totalLength) {
-        this(uconn, locator, totalLength, 0, -1);
-    }
+    private long handle;
+    private boolean opened;
+    private boolean eof;
+    private long delivered;
+    private byte[] chunk;
+    private int chunkPos;
+    private int chunkLen;
+    private boolean closed;
 
     CUBRIDInternalLobInputStream(
             UConnection uconn, byte[] locator, long totalLength, long startOffset) {
         this(uconn, locator, totalLength, startOffset, -1);
     }
 
-    /* startOffset positions the server-side cursor, so the bytes ahead of it never cross the network.
-     * length < 0 means read to the end; otherwise the stream delivers at most `length` bytes. */
+    /** A negative length reads to the end. */
     CUBRIDInternalLobInputStream(
             UConnection uconn, byte[] locator, long totalLength, long startOffset, long length) {
         this.uconn = uconn;
@@ -87,12 +85,7 @@ class CUBRIDInternalLobInputStream extends InputStream {
         this.totalLength = totalLength;
         this.startOffset = startOffset;
         this.delivered = startOffset;
-        if (length < 0) {
-            this.endLimit = totalLength;
-        } else {
-            long end = startOffset + length;
-            this.endLimit = (end < totalLength) ? end : totalLength;
-        }
+        this.endLimit = length < 0 ? totalLength : Math.min(startOffset + length, totalLength);
     }
 
     private void checkOpen() throws IOException {
@@ -102,18 +95,21 @@ class CUBRIDInternalLobInputStream extends InputStream {
     }
 
     private byte[] readConfig() {
-        ByteBuffer config = ByteBuffer.allocate(4 + 4 + 8 + locator.length);
+        ByteBuffer config = ByteBuffer.allocate(Integer.BYTES * 2 + Long.BYTES + locator.length);
         config.putInt(READ_CONFIG_VERSION).putInt(0).putLong(startOffset).put(locator);
         return config.array();
     }
 
-    /* The server's error (code and message) rides along as the cause, so the Clob/Blob can rethrow it as is. */
+    /**
+     * The server's error (code and message) rides along as the cause, so the Clob/Blob can rethrow
+     * it as is.
+     */
     private IOException serverFailure(String what) {
         SQLException cause = new CUBRIDException(uconn.getRecentError());
         return new IOException(what + ": " + cause.getMessage(), cause);
     }
 
-    /* Releases a handle the server has not released.  Safe to call more than once. */
+    /** Releases a handle the server has not released; safe to call more than once. */
     private void releaseHandle() {
         if (handle > 0) {
             uconn.getStream().release(handle);
@@ -121,20 +117,18 @@ class CUBRIDInternalLobInputStream extends InputStream {
         }
     }
 
-    /* Pulls the next chunk.  Returns false once the value is exhausted. */
     private boolean fill() throws IOException {
         if (chunkPos < chunkLen) {
             return true;
         }
         if (delivered >= endLimit || eof) {
-            /* the value (or the requested window) is spent: let the handle go now rather than wait for a
-             * close() that a caller reading to the end has no reason to make */
+            // The value (or the requested window) is spent: let the handle go now rather than wait
+            // for a close() that a caller reading to the end has no reason to make.
             releaseHandle();
             return false;
         }
 
-        long remaining = endLimit - delivered;
-        int want = remaining < CHUNK_SIZE ? (int) remaining : CHUNK_SIZE;
+        int want = (int) Math.min(endLimit - delivered, CHUNK_SIZE);
         int[] reply = new int[2];
         int got;
         int flags;
@@ -157,7 +151,8 @@ class CUBRIDInternalLobInputStream extends InputStream {
             got = reply[0];
             flags = reply[1];
         } else {
-            /* a failed read leaves the handle to close(): released already, unless the request never ran */
+            // A failed read leaves the handle to close(): released already, unless the request
+            // never ran.
             got =
                     uconn.getStream()
                             .read(handle, chunk, 0, want, UStream.FLAG_RELEASE_AT_EOF, reply);
@@ -173,7 +168,7 @@ class CUBRIDInternalLobInputStream extends InputStream {
             eof = true;
         }
         if (got == 0) {
-            /* eof, or the server ran out earlier than the locator promised */
+            // EOF, or the server ran out earlier than the locator promised.
             delivered = totalLength;
             releaseHandle();
             return false;
@@ -197,9 +192,7 @@ class CUBRIDInternalLobInputStream extends InputStream {
     @Override
     public int read(byte[] b, int off, int len) throws IOException {
         checkOpen();
-        if (b == null) {
-            throw new NullPointerException();
-        }
+        Objects.requireNonNull(b);
         if (off < 0 || len < 0 || off + len > b.length) {
             throw new IndexOutOfBoundsException();
         }
@@ -210,8 +203,7 @@ class CUBRIDInternalLobInputStream extends InputStream {
             return -1;
         }
 
-        int available = chunkLen - chunkPos;
-        int copied = len < available ? len : available;
+        int copied = Math.min(len, chunkLen - chunkPos);
         System.arraycopy(chunk, chunkPos, b, off, copied);
         chunkPos += copied;
         return copied;
@@ -226,8 +218,7 @@ class CUBRIDInternalLobInputStream extends InputStream {
             if (!fill()) {
                 break;
             }
-            long available = chunkLen - chunkPos;
-            long step = (n - skipped) < available ? (n - skipped) : available;
+            long step = Math.min(n - skipped, chunkLen - chunkPos);
             chunkPos += (int) step;
             skipped += step;
         }
@@ -239,12 +230,8 @@ class CUBRIDInternalLobInputStream extends InputStream {
         if (closed) {
             return 0;
         }
-        int buffered = chunkLen - chunkPos;
-        long remaining = (endLimit - delivered) + buffered;
-        if (remaining < 0) {
-            remaining = 0;
-        }
-        return remaining > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) remaining;
+        long remaining = Math.max(endLimit - delivered + (chunkLen - chunkPos), 0);
+        return (int) Math.min(remaining, Integer.MAX_VALUE);
     }
 
     @Override
@@ -255,6 +242,7 @@ class CUBRIDInternalLobInputStream extends InputStream {
         closed = true;
         releaseHandle();
         chunk = null;
-        chunkPos = chunkLen = 0;
+        chunkPos = 0;
+        chunkLen = 0;
     }
 }

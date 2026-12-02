@@ -2306,31 +2306,22 @@ public class LoadBalanceConnection extends CUBRIDConnection {
                 });
     }
 
-    /* the external LOBs, made on the write leg like createBlob () and createClob () */
+    @Override
     public Blob createBfile() throws SQLException {
         checkClosed();
 
         return runRwCommand(
                 "createBfile",
-                new SqlExecution<Blob>() {
-                    public Blob run() throws SQLException {
-                        return extConn(getPhysicalConnForCmd(SessionLeg.RW), "createBfile")
-                                .createBfile();
-                    }
-                });
+                () -> extConn(getPhysicalConnForCmd(SessionLeg.RW), "createBfile").createBfile());
     }
 
+    @Override
     public Clob createCfile() throws SQLException {
         checkClosed();
 
         return runRwCommand(
                 "createCfile",
-                new SqlExecution<Clob>() {
-                    public Clob run() throws SQLException {
-                        return extConn(getPhysicalConnForCmd(SessionLeg.RW), "createCfile")
-                                .createCfile();
-                    }
-                });
+                () -> extConn(getPhysicalConnForCmd(SessionLeg.RW), "createCfile").createCfile());
     }
 
     public byte[] lobNew(final int lobType) throws SQLException {

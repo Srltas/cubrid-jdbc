@@ -43,6 +43,7 @@ import java.io.Reader;
 import java.io.StringReader;
 import java.io.Writer;
 import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.sql.Clob;
 import java.sql.SQLException;
 import java.util.Arrays;
@@ -62,20 +63,21 @@ public class CUBRIDClob implements Clob {
     private CUBRIDConnection conn;
     private String charsetName;
 
-    private byte[] internalLocator = null;
-    private byte[] internalContent = null;
-    private long internalLength = 0;
-    private CUBRIDInternalLobUpload upload = null;
-    private Writer uploadWriter = null;
-    private long charsWritten = 0;
+    private byte[] internalLocator;
+    private byte[] internalContent;
+    private long internalLength;
+    private CUBRIDInternalLobUpload upload;
+    private Writer uploadWriter;
+    private long charsWritten;
 
-    /* where getSubString () can go on without starting over: its open reader, and the end of its last window */
-    private PushbackReader seqReader = null;
-    private long seqPos = 0;
-    private long lastEnd = 0;
+    // Where getSubString() can go on without starting over: its open reader, and the end of its
+    // last window.
+    private PushbackReader seqReader;
+    private long seqPos;
+    private long lastEnd;
     private long knownChars = -1;
 
-    /* made by Connection.createClob (): an empty value to write */
+    /** An empty value to write, as {@link CUBRIDConnection#createClob()} makes it. */
     public CUBRIDClob(CUBRIDConnection conn, String charsetName) throws SQLException {
         if (conn == null) {
             throw new CUBRIDException(CUBRIDJDBCErrorCode.invalid_value);
@@ -88,7 +90,7 @@ public class CUBRIDClob implements Clob {
                 new OutputStreamWriter(upload.outputStream(), Charset.forName(charsetName));
     }
 
-    /* read from a result set: the column carried a locator, not the content */
+    /** A value read from a result set, whose column carried a locator, not the content. */
     public CUBRIDClob(CUBRIDConnection conn, long byteLength, byte[] locator, String charsetName)
             throws SQLException {
         if (conn == null || locator == null || byteLength < 0) {
@@ -101,7 +103,9 @@ public class CUBRIDClob implements Clob {
         this.charsetName = charsetName;
     }
 
-    /* a value with no storage behind it (a scalar function result, or other data read as a Clob) */
+    /**
+     * A value with no storage behind it: a scalar function result, or other data read as a Clob.
+     */
     public CUBRIDClob(CUBRIDConnection conn, byte[] content, String charsetName)
             throws SQLException {
         if (conn == null || content == null) {
@@ -114,20 +118,19 @@ public class CUBRIDClob implements Clob {
         this.charsetName = charsetName;
     }
 
-    /* Package-visible for CUBRIDPreparedStatement.setClob (Clob): pushes the text still being encoded
-     * and returns the upload, finished. */
     CUBRIDInternalLobUpload getUpload() {
         return upload;
     }
 
+    /** Pushes the text still being encoded and returns the upload, finished. */
     synchronized CUBRIDInternalLobUpload finishUpload() throws SQLException {
         if (upload == null) {
             return null;
         }
         if (!upload.isFinished()) {
             try {
-                /* close, not flush: it also encodes a dangling high surrogate, and closing the upload
-                 * stream finishes the upload */
+                // Close, not flush: it also encodes a dangling high surrogate, and closing the
+                // upload stream finishes the upload.
                 uploadWriter.close();
             } catch (IOException e) {
                 upload.abort();
@@ -141,7 +144,10 @@ public class CUBRIDClob implements Clob {
         return upload;
     }
 
-    /* A failed write leaves the encoder's buffered bytes unknown, so the value is given up, not retried. */
+    /**
+     * A failed write leaves the encoder's buffered bytes unknown, so the value is given up, not
+     * retried.
+     */
     private synchronized void writeChars(char[] cbuf, int off, int len) throws IOException {
         if (upload.isFinished()) {
             throw new IOException(
@@ -156,7 +162,10 @@ public class CUBRIDClob implements Clob {
         charsWritten += len;
     }
 
-    /* A charset whose characters are one byte each lets a character offset be used as a byte offset. */
+    /**
+     * A charset whose characters are one byte each lets a character offset be used as a byte
+     * offset.
+     */
     private boolean isSingleByteCharset() {
         return charsetName != null
                 && (charsetName.equalsIgnoreCase("ISO-8859-1")
@@ -164,13 +173,10 @@ public class CUBRIDClob implements Clob {
                         || charsetName.equalsIgnoreCase("ASCII"));
     }
 
-    /*
-     * ======================================================================= |
-     * java.sql.Clob interface
-     * =======================================================================
+    /**
+     * Characters, as JDBC counts them: for a multi-byte charset the first call reads the whole
+     * value once to count them.
      */
-    /* Characters, as JDBC counts them.  A value read back knows only its byte length: for a multi-byte
-     * charset the first call reads the whole value once to count them, and the count is kept. */
     @Override
     public synchronized long length() throws SQLException {
         checkFreed();
@@ -186,14 +192,14 @@ public class CUBRIDClob implements Clob {
         return knownChars;
     }
 
-    /* The whole value read once (getString): no buffer sized by its byte length. */
+    /** The whole value for getString(), with no buffer sized by its byte length. */
     synchronized String readAll() throws SQLException {
         StringBuilder sb = new StringBuilder();
         readAll(sb);
         return sb.toString();
     }
 
-    /* Reads the value to its end, into sb when given, and keeps its character count. */
+    /** Reads the value to its end, into sb when given, and keeps its character count. */
     private void readAll(StringBuilder sb) throws SQLException {
         checkReadable();
         if (internalContent != null) {
@@ -212,7 +218,8 @@ public class CUBRIDClob implements Clob {
         char[] buf = new char[(int) Math.min(Math.max(internalLength, 1), CLOB_MAX_IO_CHARS)];
         long count = 0;
         try {
-            for (int got; (got = in.read(buf)) > 0; ) {
+            int got;
+            while ((got = in.read(buf)) > 0) {
                 count += got;
                 if (sb != null) {
                     sb.append(buf, 0, got);
@@ -229,9 +236,7 @@ public class CUBRIDClob implements Clob {
         knownChars = count;
     }
 
-    /* Reads a window of the value by streaming to it.  pos counts characters, so for a multi-byte charset
-     * the characters before it are decoded and dropped; windows read in order go on with one reader
-     * instead of starting over each time. */
+    /** Windows read in order go on with one reader instead of starting over each time. */
     @Override
     public synchronized String getSubString(long pos, int length) throws SQLException {
         checkReadable();
@@ -258,7 +263,7 @@ public class CUBRIDClob implements Clob {
             try {
                 return readOn(length);
             } catch (SQLException e) {
-                /* the cursor is gone with its transaction; start over below */
+                // The cursor is gone with its transaction; start over below.
                 closeSeqReader();
             }
         } else {
@@ -267,7 +272,7 @@ public class CUBRIDClob implements Clob {
 
         Reader in = openReader(pos);
         if (pos != lastEnd) {
-            /* a lone window keeps no cursor open */
+            // A lone window keeps no cursor open.
             try {
                 String s = readChars(in, length);
                 lastEnd = pos + s.length();
@@ -281,7 +286,6 @@ public class CUBRIDClob implements Clob {
         }
         seqReader = new PushbackReader(in, 1);
         seqPos = pos;
-        /* the connection keeps a few such readers and closes the least recently used */
         conn.keepSeqReader(seqReader);
         return readOn(length);
     }
@@ -303,7 +307,7 @@ public class CUBRIDClob implements Clob {
         return s;
     }
 
-    /* a window that ends where the value does lets the reader go now */
+    /** A window that ends where the value does lets the reader go now. */
     private boolean atEnd() {
         try {
             int ch = seqReader.read();
@@ -312,7 +316,7 @@ public class CUBRIDClob implements Clob {
             }
             seqReader.unread(ch);
         } catch (IOException e) {
-            /* left to the next window, which starts over if the reader is gone */
+            // Left to the next window, which starts over if the reader is gone.
         }
         return false;
     }
@@ -349,17 +353,17 @@ public class CUBRIDClob implements Clob {
         try {
             in.close();
         } catch (IOException e) {
-            /* the read already produced its result; a failed close adds nothing the caller can act on */
+            // The read already produced its result; a failed close adds nothing the caller can
+            // act on.
         }
     }
 
-    /* to the end of the value, without counting its characters first */
+    /** To the end of the value, without counting its characters first. */
     @Override
     public Reader getCharacterStream() throws SQLException {
         return getCharacterStream(1, Long.MAX_VALUE);
     }
 
-    /* JDK 1.6 */
     @Override
     public Reader getCharacterStream(long pos, long length) throws SQLException {
         checkReadable();
@@ -377,15 +381,14 @@ public class CUBRIDClob implements Clob {
             return new StringReader(tail);
         }
 
-        /* JDBC 4.0: the reader must be exactly `length` characters long. Counting characters is
-         * charset-agnostic, unlike bounding the underlying byte stream. */
         return new CUBRIDBufferedReader(
                 new BoundedReader(openReader(pos), length), CLOB_MAX_IO_CHARS);
     }
 
-    /* A reader of the stored value from character pos on.  pos counts characters while the server cursor
-     * counts bytes: for a single-byte charset the server positions itself, otherwise the characters ahead
-     * are read and dropped here. */
+    /**
+     * Only a single-byte charset lets the server position itself; otherwise the characters ahead
+     * are read and dropped here.
+     */
     private Reader openReader(long pos) throws SQLException {
         boolean bytePerChar = isSingleByteCharset();
         Reader in =
@@ -417,7 +420,7 @@ public class CUBRIDClob implements Clob {
         return in;
     }
 
-    /* the stored bytes as they are, in the database charset */
+    /** The stored bytes as they are, in the database charset. */
     @Override
     public InputStream getAsciiStream() throws SQLException {
         checkReadable();
@@ -443,7 +446,7 @@ public class CUBRIDClob implements Clob {
         return setString(pos, str, 0, str.length());
     }
 
-    /* only appends: the text before pos is already written out */
+    /** Only appends: the text before pos is already written out. */
     @Override
     public int setString(long pos, String str, int offset, int len) throws SQLException {
         checkWritable(pos);
@@ -464,7 +467,7 @@ public class CUBRIDClob implements Clob {
         return len;
     }
 
-    /* closing the stream finishes the value */
+    /** Closing the stream finishes the value. */
     @Override
     public OutputStream setAsciiStream(long pos) throws SQLException {
         checkWritable(pos);
@@ -500,7 +503,7 @@ public class CUBRIDClob implements Clob {
         };
     }
 
-    /* closing the stream finishes the value */
+    /** Closing the stream finishes the value. */
     @Override
     public Writer setCharacterStream(long pos) throws SQLException {
         checkWritable(pos);
@@ -512,7 +515,7 @@ public class CUBRIDClob implements Clob {
 
             @Override
             public void flush() throws IOException {
-                /* the upload moves full chunks on its own; finishing pushes the rest */
+                // The upload moves full chunks on its own; finishing pushes the rest.
             }
 
             @Override
@@ -531,7 +534,6 @@ public class CUBRIDClob implements Clob {
         throw CUBRIDException.notSupported();
     }
 
-    /* JDK 1.6 */
     @Override
     public synchronized void free() throws SQLException {
         if (upload != null) {
@@ -554,7 +556,7 @@ public class CUBRIDClob implements Clob {
     private void checkReadable() throws SQLException {
         checkFreed();
         if (upload != null) {
-            /* an upload is write-only; its text is read back once stored */
+            // An upload is write-only; its text is read back once stored.
             throw CUBRIDException.notSupported();
         }
     }
@@ -569,11 +571,11 @@ public class CUBRIDClob implements Clob {
         }
     }
 
-    /* like csql: a stored value shows its locator, one with no storage its content */
+    /** Like csql: a stored value shows its locator, one with no storage its content. */
     @Override
     public String toString() {
         if (internalLocator != null) {
-            return new String(internalLocator, Charset.forName("US-ASCII"));
+            return new String(internalLocator, StandardCharsets.US_ASCII);
         }
         if (internalContent != null) {
             return new String(internalContent, Charset.forName(charsetName));
@@ -602,8 +604,10 @@ public class CUBRIDClob implements Clob {
         return false;
     }
 
-    /* Caps a Reader at a fixed number of characters, so getCharacterStream(pos, length) yields exactly
-     * `length` characters regardless of the underlying charset's bytes-per-char. */
+    /**
+     * Caps a Reader at a fixed number of characters, so getCharacterStream(pos, length) yields
+     * exactly length characters regardless of the charset's bytes per character.
+     */
     private static class BoundedReader extends FilterReader {
         private long remaining;
 
@@ -629,8 +633,7 @@ public class CUBRIDClob implements Clob {
             if (remaining <= 0) {
                 return -1;
             }
-            int want = (len < remaining) ? len : (int) remaining;
-            int got = super.read(cbuf, off, want);
+            int got = super.read(cbuf, off, (int) Math.min(len, remaining));
             if (got > 0) {
                 remaining -= got;
             }

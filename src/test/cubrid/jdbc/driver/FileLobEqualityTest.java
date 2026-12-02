@@ -49,7 +49,7 @@ import org.junit.Test;
 
 /**
  * BFILE/CFILE values and their handles keep the equals and hashCode contract: values equal to each
- * other hash alike, and a value keeps its hash after free (), so a HashSet still finds it.
+ * other hash alike, and a value keeps its hash after free(), so a HashSet still finds it.
  */
 public final class FileLobEqualityTest {
 
@@ -63,7 +63,7 @@ public final class FileLobEqualityTest {
         assertNotEquals(a, handle(UUType.U_TYPE_BFILE, "lob:2", 10));
     }
 
-    /* the size grows while the value is written; the hash stays */
+    /** The size grows while the value is written; the hash stays. */
     @Test
     public void aHandleKeepsItsHashAsItGrows() {
         CUBRIDLobHandle h = handle(UUType.U_TYPE_BFILE, "lob:1", 0);
@@ -84,7 +84,7 @@ public final class FileLobEqualityTest {
         assertEquals(a.hashCode(), b.hashCode());
     }
 
-    /* free () drops the handle: the value equals only itself and stays where a HashSet put it */
+    /** free() drops the handle: the value equals only itself and stays where a HashSet put it. */
     @Test
     public void aFreedBfileEqualsItselfAndStaysInItsSet() throws Exception {
         CUBRIDConnection conn = connection();
@@ -131,10 +131,10 @@ public final class FileLobEqualityTest {
         return new CUBRIDLobHandle(type, packed(type, locator, size), true);
     }
 
-    /* an external LOB handle as the server packs it: DB type, size, locator length, locator */
+    /** An external LOB handle as the server packs it: DB type, size, locator length, locator. */
     private static byte[] packed(int type, String locator, long size) {
         byte[] bytes = (locator + "\0").getBytes(StandardCharsets.US_ASCII);
-        return ByteBuffer.allocate(4 + 8 + 4 + bytes.length)
+        return ByteBuffer.allocate(Integer.BYTES + Long.BYTES + Integer.BYTES + bytes.length)
                 .putInt(type)
                 .putLong(size)
                 .putInt(bytes.length)

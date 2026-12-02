@@ -116,7 +116,7 @@ public class CUBRIDLobHandle {
         return false;
     }
 
-    /* what equals () compares but the size, which grows while the value is written */
+    /** Leaves out the size, which equals() compares but which grows while the value is written. */
     @Override
     public int hashCode() {
         return 31 * lobType + locator.hashCode();

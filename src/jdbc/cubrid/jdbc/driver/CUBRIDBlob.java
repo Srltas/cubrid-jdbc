@@ -36,7 +36,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.sql.Blob;
 import java.sql.SQLException;
 import java.util.Arrays;
@@ -52,12 +52,12 @@ import java.util.Arrays;
 public class CUBRIDBlob implements Blob {
     private CUBRIDConnection conn;
 
-    private byte[] internalLocator = null;
-    private byte[] internalContent = null;
-    private long internalLength = 0;
-    private CUBRIDInternalLobUpload upload = null;
+    private byte[] internalLocator;
+    private byte[] internalContent;
+    private long internalLength;
+    private CUBRIDInternalLobUpload upload;
 
-    /* made by Connection.createBlob (): an empty value to write */
+    /** An empty value to write, as {@link CUBRIDConnection#createBlob()} makes it. */
     public CUBRIDBlob(CUBRIDConnection conn) throws SQLException {
         if (conn == null) {
             throw new CUBRIDException(CUBRIDJDBCErrorCode.invalid_value);
@@ -67,7 +67,7 @@ public class CUBRIDBlob implements Blob {
         this.upload = new CUBRIDInternalLobUpload(conn, true, true);
     }
 
-    /* read from a result set: the column carried a locator, not the content */
+    /** A value read from a result set, whose column carried a locator, not the content. */
     public CUBRIDBlob(CUBRIDConnection conn, long byteLength, byte[] locator) throws SQLException {
         if (conn == null || locator == null || byteLength < 0) {
             throw new CUBRIDException(CUBRIDJDBCErrorCode.invalid_value);
@@ -78,7 +78,9 @@ public class CUBRIDBlob implements Blob {
         this.internalLength = byteLength;
     }
 
-    /* a value with no storage behind it (a scalar function result, or other data read as a Blob) */
+    /**
+     * A value with no storage behind it: a scalar function result, or other data read as a Blob.
+     */
     public CUBRIDBlob(CUBRIDConnection conn, byte[] content) throws SQLException {
         if (conn == null || content == null) {
             throw new CUBRIDException(CUBRIDJDBCErrorCode.invalid_value);
@@ -89,16 +91,10 @@ public class CUBRIDBlob implements Blob {
         this.internalLength = content.length;
     }
 
-    /* package-visible for CUBRIDPreparedStatement.setBlob (Blob), which binds the upload token */
     CUBRIDInternalLobUpload getUpload() {
         return upload;
     }
 
-    /*
-     * ======================================================================= |
-     * java.sql.Blob interface
-     * =======================================================================
-     */
     @Override
     public long length() throws SQLException {
         checkFreed();
@@ -108,8 +104,10 @@ public class CUBRIDBlob implements Blob {
         return internalLength;
     }
 
-    /* Reads a window of the value by streaming to it.  The server cursor is forward-only, so a non-zero
-     * start costs a skip; sequential readers should prefer getBinaryStream(). */
+    /**
+     * The server cursor is forward-only, so a non-zero start costs a skip; sequential readers
+     * should prefer getBinaryStream().
+     */
     @Override
     public byte[] getBytes(long pos, int length) throws SQLException {
         checkFreed();
@@ -120,9 +118,7 @@ public class CUBRIDBlob implements Blob {
         if (length == 0 || remaining <= 0) {
             return new byte[0];
         }
-        if (length > remaining) {
-            length = (int) remaining;
-        }
+        length = (int) Math.min(length, remaining);
 
         byte[] buf = new byte[length];
         InputStream in = getBinaryStream(pos, length);
@@ -145,16 +141,12 @@ public class CUBRIDBlob implements Blob {
             try {
                 in.close();
             } catch (IOException e) {
-                /* the read already produced its result; a failed close adds nothing the caller can act on */
+                // The read already produced its result; a failed close adds nothing the caller
+                // can act on.
             }
         }
 
-        if (total < buf.length) {
-            byte[] exact = new byte[total];
-            System.arraycopy(buf, 0, exact, 0, total);
-            return exact;
-        }
-        return buf;
+        return total < buf.length ? Arrays.copyOf(buf, total) : buf;
     }
 
     @Override
@@ -162,7 +154,6 @@ public class CUBRIDBlob implements Blob {
         return getBinaryStream(1, length());
     }
 
-    /* JDK 1.6 */
     @Override
     public InputStream getBinaryStream(long pos, long length) throws SQLException {
         checkFreed();
@@ -170,19 +161,16 @@ public class CUBRIDBlob implements Blob {
             throw conn.createCUBRIDException(CUBRIDJDBCErrorCode.invalid_value, null);
         }
         if (upload != null) {
-            /* an upload is write-only; its bytes are read back once stored */
+            // An upload is write-only; its bytes are read back once stored.
             throw CUBRIDException.notSupported();
         }
 
         if (internalContent != null) {
             int from = (int) Math.min(pos - 1, internalContent.length);
-            int avail = internalContent.length - from;
-            int span = (length < avail) ? (int) length : avail;
+            int span = (int) Math.min(length, internalContent.length - from);
             return new ByteArrayInputStream(internalContent, from, span);
         }
 
-        /* the server positions its own cursor, so the bytes before pos never cross the network;
-         * length bounds the window per JDBC 4.0 */
         return new CUBRIDInternalLobInputStream(
                 conn.getUConnection(), internalLocator, internalLength, pos - 1, length);
     }
@@ -199,17 +187,17 @@ public class CUBRIDBlob implements Blob {
 
     @Override
     public int setBytes(long pos, byte[] bytes) throws SQLException {
-        return (setBytes(pos, bytes, 0, bytes.length));
+        return setBytes(pos, bytes, 0, bytes.length);
     }
 
-    /* only appends: the bytes before pos are already written out */
+    /** Only appends: the bytes before pos are already written out. */
     @Override
     public int setBytes(long pos, byte[] bytes, int offset, int len) throws SQLException {
         checkWritable(pos);
         if (offset < 0 || len < 0) {
             throw conn.createCUBRIDException(CUBRIDJDBCErrorCode.invalid_value, null);
         }
-        if (offset + len > bytes.length) {
+        if (len > bytes.length - offset) {
             throw new IndexOutOfBoundsException();
         }
 
@@ -217,7 +205,7 @@ public class CUBRIDBlob implements Blob {
         return len;
     }
 
-    /* closing the stream finishes the value */
+    /** Closing the stream finishes the value. */
     @Override
     public OutputStream setBinaryStream(long pos) throws SQLException {
         checkWritable(pos);
@@ -229,7 +217,6 @@ public class CUBRIDBlob implements Blob {
         throw CUBRIDException.notSupported();
     }
 
-    /* JDK 1.6 */
     @Override
     public void free() throws SQLException {
         if (upload != null) {
@@ -257,11 +244,11 @@ public class CUBRIDBlob implements Blob {
         }
     }
 
-    /* like csql: a stored value shows its locator, one with no storage its content in hex */
+    /** Like csql: a stored value shows its locator, one with no storage its content in hex. */
     @Override
     public String toString() {
         if (internalLocator != null) {
-            return new String(internalLocator, Charset.forName("US-ASCII"));
+            return new String(internalLocator, StandardCharsets.US_ASCII);
         }
         if (internalContent != null) {
             return UGetTypeConvertedValue.getHexaDecimalString(internalContent);

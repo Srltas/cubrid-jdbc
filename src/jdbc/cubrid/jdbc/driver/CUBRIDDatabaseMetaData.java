@@ -1333,10 +1333,10 @@ public class CUBRIDDatabaseMetaData implements DatabaseMetaData {
                 value[4] = new Short((short) java.sql.Types.OTHER);
                 value[5] = "SEQUENCE";
             } else if (type == UUType.U_TYPE_BFILE) {
-                value[4] = new Short((short) java.sql.Types.BLOB);
+                value[4] = Short.valueOf((short) Types.BLOB);
                 value[5] = u_con.supportInternalLob() ? "BFILE" : "BLOB";
             } else if (type == UUType.U_TYPE_CFILE) {
-                value[4] = new Short((short) java.sql.Types.CLOB);
+                value[4] = Short.valueOf((short) Types.CLOB);
                 value[5] = u_con.supportInternalLob() ? "CFILE" : "CLOB";
             } else if (type == UUType.U_TYPE_BLOB) {
                 value[4] = new Short((short) java.sql.Types.BLOB);
@@ -1697,14 +1697,14 @@ public class CUBRIDDatabaseMetaData implements DatabaseMetaData {
                     value[4] = new Integer(0);
                     break;
                 case UUType.U_TYPE_BFILE:
-                    value[2] = new Integer(java.sql.Types.BLOB);
+                    value[2] = Integer.valueOf(Types.BLOB);
                     value[3] = u_con.supportInternalLob() ? "BFILE" : "BLOB";
-                    value[4] = new Integer(0);
+                    value[4] = Integer.valueOf(0);
                     break;
                 case UUType.U_TYPE_CFILE:
-                    value[2] = new Integer(java.sql.Types.CLOB);
+                    value[2] = Integer.valueOf(Types.CLOB);
                     value[3] = u_con.supportInternalLob() ? "CFILE" : "CLOB";
-                    value[4] = new Integer(0);
+                    value[4] = Integer.valueOf(0);
                     break;
                 case UUType.U_TYPE_BLOB:
                     value[2] = new Integer(java.sql.Types.BLOB);

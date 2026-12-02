@@ -167,7 +167,7 @@ public final class StreamSocket extends UConnection {
         return rollbacks;
     }
 
-    /* the handshake of a lazy connection, which tells the broker's protocol */
+    /** The handshake of a lazy connection, which tells the broker's protocol. */
     @Override
     protected void checkReconnect() throws IOException {
         if (connectFailure != null) {

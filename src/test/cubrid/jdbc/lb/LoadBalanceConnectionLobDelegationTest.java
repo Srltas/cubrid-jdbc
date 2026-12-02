@@ -179,8 +179,8 @@ public final class LoadBalanceConnectionLobDelegationTest {
         LoadBalanceConnection connection = createBoundConnection();
         Blob expectedBfile = newBlobProxy();
         Clob expectedCfile = newClobProxy();
-        List<String> masterCalls = new ArrayList<String>();
-        List<String> readOnlyCalls = new ArrayList<String>();
+        List<String> masterCalls = new ArrayList<>();
+        List<String> readOnlyCalls = new ArrayList<>();
         bindPhysicalConnections(
                 connection,
                 newFileLobLeg(expectedBfile, expectedCfile, masterCalls),
@@ -192,10 +192,10 @@ public final class LoadBalanceConnectionLobDelegationTest {
         assertTrue(readOnlyCalls.isEmpty());
     }
 
-    /* Core uploads a stream over the statement's own connection, which an LB statement lacks. */
+    /** Core uploads a stream over the statement's own connection, which an LB statement lacks. */
     @Test
     public void assertStreamSettersFillLobsTheConnectionMakes() throws Exception {
-        final List<String> calls = new ArrayList<String>();
+        final List<String> calls = new ArrayList<>();
         final ByteArrayOutputStream blobBytes = new ByteArrayOutputStream();
         final StringWriter clobChars = new StringWriter();
         LoadBalanceConnection connection =
@@ -225,7 +225,7 @@ public final class LoadBalanceConnectionLobDelegationTest {
 
     @Test
     public void assertStreamShorterThanItsLengthFreesItsLob() throws Exception {
-        final List<String> calls = new ArrayList<String>();
+        final List<String> calls = new ArrayList<>();
         LoadBalanceConnection connection =
                 new LoadBalanceConnection(LbTestSettings.defaults()) {
                     @Override
@@ -283,26 +283,25 @@ public final class LoadBalanceConnectionLobDelegationTest {
         manager.setPhysicalConnection(connection.getCurrentEp(SessionLeg.RO), readOnly);
     }
 
-    /* a Blob or Clob whose setBinaryStream or setCharacterStream writes into content */
+    /** A Blob or Clob whose setBinaryStream or setCharacterStream writes into content. */
     private static Object newWritableLob(
             final Class<?> type, final Object content, final List<String> calls) {
         return Proxy.newProxyInstance(
                 LoadBalanceConnectionLobDelegationTest.class.getClassLoader(),
-                new Class[] {type},
-                new InvocationHandler() {
-                    public Object invoke(
-                            final Object proxy, final Method method, final Object[] args) {
-                        String name = method.getName();
-                        calls.add(name);
-                        if ("setBinaryStream".equals(name) || "setCharacterStream".equals(name)) {
-                            return content;
-                        }
-                        return null;
+                new Class<?>[] {type},
+                (proxy, method, args) -> {
+                    String name = method.getName();
+                    calls.add(name);
+                    if ("setBinaryStream".equals(name) || "setCharacterStream".equals(name)) {
+                        return content;
                     }
+                    return null;
                 });
     }
 
-    /* createBfile () and createCfile () are CUBRIDConnection's own, so the leg is one, not a proxy */
+    /**
+     * createBfile() and createCfile() are CUBRIDConnection's own, so the leg is one, not a proxy.
+     */
     private static FakePhysicalConnection newFileLobLeg(
             final Blob bfile, final Clob cfile, final List<String> calls) {
         return new FakePhysicalConnection() {
