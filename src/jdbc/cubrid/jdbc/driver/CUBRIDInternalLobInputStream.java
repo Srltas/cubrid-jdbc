@@ -85,7 +85,10 @@ class CUBRIDInternalLobInputStream extends InputStream {
         this.totalLength = totalLength;
         this.startOffset = startOffset;
         this.delivered = startOffset;
-        this.endLimit = length < 0 ? totalLength : Math.min(startOffset + length, totalLength);
+        this.endLimit =
+                length < 0
+                        ? totalLength
+                        : startOffset + Math.min(length, totalLength - startOffset);
     }
 
     private void checkOpen() throws IOException {
@@ -193,7 +196,7 @@ class CUBRIDInternalLobInputStream extends InputStream {
     public int read(byte[] b, int off, int len) throws IOException {
         checkOpen();
         Objects.requireNonNull(b);
-        if (off < 0 || len < 0 || off + len > b.length) {
+        if (off < 0 || len < 0 || len > b.length - off) {
             throw new IndexOutOfBoundsException();
         }
         if (len == 0) {

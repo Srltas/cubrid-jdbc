@@ -164,13 +164,15 @@ public class CUBRIDClob implements Clob {
 
     /**
      * A charset whose characters are one byte each lets a character offset be used as a byte
-     * offset.
+     * offset. Compared as charsets, so an alias such as latin1 counts too.
      */
     private boolean isSingleByteCharset() {
-        return charsetName != null
-                && (charsetName.equalsIgnoreCase("ISO-8859-1")
-                        || charsetName.equalsIgnoreCase("US-ASCII")
-                        || charsetName.equalsIgnoreCase("ASCII"));
+        if (charsetName == null) {
+            return false;
+        }
+        Charset charset = Charset.forName(charsetName);
+        return charset.equals(StandardCharsets.ISO_8859_1)
+                || charset.equals(StandardCharsets.US_ASCII);
     }
 
     /**
@@ -450,7 +452,7 @@ public class CUBRIDClob implements Clob {
     @Override
     public int setString(long pos, String str, int offset, int len) throws SQLException {
         checkWritable(pos);
-        if (offset < 0 || len < 0 || offset + len > str.length()) {
+        if (offset < 0 || len < 0 || len > str.length() - offset) {
             throw conn.createCUBRIDException(CUBRIDJDBCErrorCode.invalid_value, null);
         }
 
