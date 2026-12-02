@@ -1750,9 +1750,16 @@ public abstract class UConnection {
     }
 
     public synchronized boolean supportSchema() {
+        learnBrokerProtocol();
+        return isConnectedToCubrid() && protocolVersion >= PROTOCOL_V11;
+    }
+
+    /* XA, DataSource and useLazyConnection connect with the first request, so the broker's protocol
+     * is unknown while nothing has been sent: connect now. False, with the error kept, when the
+     * connect fails. */
+    public synchronized boolean learnBrokerProtocol() {
         errorHandler = new UError(this);
 
-        /* XA, DataSource and useLazyConnection ask for metadata before the handshake. */
         if (protocolVersion == 0 && isClosed == false) {
             try {
                 setBeginTime();
@@ -1768,7 +1775,7 @@ public abstract class UConnection {
             }
         }
 
-        return isConnectedToCubrid() && protocolVersion >= PROTOCOL_V11;
+        return errorHandler.getErrorCode() == UErrorCode.ER_NO_ERROR;
     }
 
     public boolean isOracleCompatNumberBehavior() {
@@ -2049,9 +2056,12 @@ public abstract class UConnection {
     }
 
     /* BFILE/CFILE came with PROTOCOL_V13. An older broker's external LOB is its BLOB/CLOB, made by
-     * createBlob/createClob, so a BFILE/CFILE asked of it is a version mismatch. */
+     * createBlob/createClob, so a BFILE/CFILE asked of it is a version mismatch. A lazy connection
+     * connects first; a connect that fails refuses with its own error. */
     public synchronized boolean refuseFileLob() {
-        errorHandler = new UError(this);
+        if (!learnBrokerProtocol()) {
+            return true;
+        }
         if (brokerSpeaksV13()) {
             return false;
         }
