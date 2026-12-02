@@ -100,10 +100,12 @@ public class CUBRIDLobHandle {
         return packedLobHandle;
     }
 
+    @Override
     public String toString() {
         return locator;
     }
 
+    @Override
     public boolean equals(Object obj) {
         if (obj instanceof CUBRIDLobHandle) {
             CUBRIDLobHandle that = (CUBRIDLobHandle) obj;
@@ -112,5 +114,11 @@ public class CUBRIDLobHandle {
                     && locator.equals(that.locator);
         }
         return false;
+    }
+
+    /* what equals () compares but the size, which grows while the value is written */
+    @Override
+    public int hashCode() {
+        return 31 * lobType + locator.hashCode();
     }
 }

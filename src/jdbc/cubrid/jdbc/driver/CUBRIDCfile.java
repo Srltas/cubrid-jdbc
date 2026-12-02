@@ -64,6 +64,9 @@ public class CUBRIDCfile implements Clob {
     private boolean isWritable;
     private boolean isLobLocator;
     private CUBRIDLobHandle lobHandle;
+    /* the handle's hash, kept for hashCode () after free () drops the handle: a value put in a
+     * HashSet must still be found there */
+    private final int hash;
     private String charsetName;
 
     private StringBuffer clobCharBuffer = new StringBuffer("");
@@ -95,6 +98,7 @@ public class CUBRIDCfile implements Clob {
         isWritable = true;
         isLobLocator = true;
         lobHandle = new CUBRIDLobHandle(UUType.U_TYPE_CFILE, packedLobHandle, isLobLocator);
+        hash = lobHandle.hashCode();
         this.charsetName = charsetName;
 
         clobCharPos = 0;
@@ -116,6 +120,7 @@ public class CUBRIDCfile implements Clob {
         isWritable = false;
         this.isLobLocator = isLobLocator;
         lobHandle = new CUBRIDLobHandle(UUType.U_TYPE_CFILE, packedLobHandle, isLobLocator);
+        hash = lobHandle.hashCode();
         this.charsetName = charsetName;
 
         clobCharPos = 0;
@@ -475,11 +480,20 @@ public class CUBRIDCfile implements Clob {
 
     @Override
     public boolean equals(Object obj) {
+        if (this == obj) {
+            return true;
+        }
         if (obj instanceof CUBRIDCfile) {
             CUBRIDCfile that = (CUBRIDCfile) obj;
-            return lobHandle.equals(that.lobHandle);
+            /* a freed value has no handle left and equals only itself */
+            return lobHandle != null && lobHandle.equals(that.lobHandle);
         }
         return false;
+    }
+
+    @Override
+    public int hashCode() {
+        return hash;
     }
 
     public byte[] getBytes(long pos, int length) throws SQLException {
