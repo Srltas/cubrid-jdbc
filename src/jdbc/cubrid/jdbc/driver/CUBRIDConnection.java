@@ -38,8 +38,8 @@ import cubrid.jdbc.jci.UErrorCode;
 import cubrid.jdbc.jci.UPreparedStatementCache;
 import cubrid.jdbc.jci.USchType;
 import cubrid.jdbc.jci.UStatement;
+import java.io.Closeable;
 import java.io.IOException;
-import java.io.Reader;
 import java.sql.Array;
 import java.sql.Blob;
 import java.sql.CallableStatement;
@@ -81,8 +81,8 @@ public class CUBRIDConnection implements Connection {
     public static final int CAS_CHANGE_MODE_KEEP = 2;
 
     /**
-     * At most this many Clob readers stay open between getSubString() windows, as each holds a
-     * server handle.
+     * At most this many Clob readers and Blob streams stay open between getSubString() and
+     * getBytes() windows, as each holds a server handle.
      */
     private static final int SEQ_READERS = 4;
 
@@ -107,8 +107,12 @@ public class CUBRIDConnection implements Connection {
     protected UPreparedStatementCache<String, PreparedStatement> prepStmtCache;
     private int savepointIdCounter = 0;
     private SQLWarning warnings;
-    /** Clob readers kept open between getSubString() windows, least recently used first. */
-    private final List<Reader> seqReaders = new ArrayList<>();
+
+    /**
+     * Clob readers and Blob streams kept open between getSubString() and getBytes() windows, least
+     * recently used first.
+     */
+    private final List<Closeable> seqReaders = new ArrayList<>();
 
     /*
      * 3.0 ArrayList savepoints; int sv_count, sv_id; String sv_name; private
@@ -757,16 +761,16 @@ public class CUBRIDConnection implements Connection {
     }
 
     /**
-     * The Clob readers kept between getSubString() windows each hold a download handle in this
-     * UConnection's transaction, which a pool hands on with it.
+     * The Clob readers and Blob streams kept between getSubString() and getBytes() windows each
+     * hold a download handle in this UConnection's transaction, which a pool hands on with it.
      */
     private void closeSeqReaders() {
-        Reader[] kept;
+        Closeable[] kept;
         synchronized (seqReaders) {
-            kept = seqReaders.toArray(new Reader[0]);
+            kept = seqReaders.toArray(new Closeable[0]);
             seqReaders.clear();
         }
-        for (Reader in : kept) {
+        for (Closeable in : kept) {
             try {
                 in.close();
             } catch (IOException e) {
@@ -1064,9 +1068,11 @@ public class CUBRIDConnection implements Connection {
         return pstmt;
     }
 
-    /** Keeps in; past SEQ_READERS the least recently used is closed and its Clob reopens. */
-    void keepSeqReader(Reader in) {
-        Reader evicted = null;
+    /**
+     * Keeps in; past SEQ_READERS the least recently used is closed, and its Clob or Blob reopens.
+     */
+    void keepSeqReader(Closeable in) {
+        Closeable evicted = null;
         synchronized (seqReaders) {
             seqReaders.remove(in);
             seqReaders.add(in);
@@ -1084,7 +1090,7 @@ public class CUBRIDConnection implements Connection {
     }
 
     /** Whether in is still kept; if so it becomes the most recently used. */
-    boolean touchSeqReader(Reader in) {
+    boolean touchSeqReader(Closeable in) {
         synchronized (seqReaders) {
             if (!seqReaders.remove(in)) {
                 return false;
@@ -1094,7 +1100,7 @@ public class CUBRIDConnection implements Connection {
         }
     }
 
-    void dropSeqReader(Reader in) {
+    void dropSeqReader(Closeable in) {
         synchronized (seqReaders) {
             seqReaders.remove(in);
         }

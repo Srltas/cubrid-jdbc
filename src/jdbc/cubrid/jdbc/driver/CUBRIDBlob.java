@@ -57,6 +57,12 @@ public class CUBRIDBlob implements Blob {
     private long internalLength;
     private CUBRIDInternalLobUpload upload;
 
+    // Lets a getBytes() call that starts where the previous one ended read on instead of starting
+    // over: the stream kept open, the position it has reached, and where the previous call ended.
+    private InputStream seqStream;
+    private long seqPos;
+    private long lastEnd;
+
     /** An empty value to write, as {@link CUBRIDConnection#createBlob()} makes it. */
     public CUBRIDBlob(CUBRIDConnection conn) throws SQLException {
         if (conn == null) {
@@ -105,11 +111,11 @@ public class CUBRIDBlob implements Blob {
     }
 
     /**
-     * The server cursor is forward-only, so a non-zero start costs a skip; sequential readers
-     * should prefer getBinaryStream().
+     * The server cursor is forward-only, so a window away from the last one costs a skip to it;
+     * windows read in order go on with one stream instead of starting over each time.
      */
     @Override
-    public byte[] getBytes(long pos, int length) throws SQLException {
+    public synchronized byte[] getBytes(long pos, int length) throws SQLException {
         checkFreed();
         if (pos < 1 || length < 0) {
             throw conn.createCUBRIDException(CUBRIDJDBCErrorCode.invalid_value, null);
@@ -120,10 +126,63 @@ public class CUBRIDBlob implements Blob {
         }
         length = (int) Math.min(length, remaining);
 
-        byte[] buf = new byte[length];
-        InputStream in = getBinaryStream(pos, length);
-        int total = 0;
+        if (internalContent != null) {
+            InputStream in = getBinaryStream(pos, length);
+            try {
+                return readBytes(in, length);
+            } finally {
+                closeQuietly(in);
+            }
+        }
 
+        if (seqStream != null && pos == seqPos && conn.touchSeqReader(seqStream)) {
+            try {
+                return readOn(length);
+            } catch (SQLException e) {
+                // The cursor is gone with its transaction; start over below.
+                closeSeqStream();
+            }
+        } else {
+            closeSeqStream();
+        }
+
+        if (pos != lastEnd) {
+            // A lone window keeps no cursor open.
+            InputStream in = getBinaryStream(pos, length);
+            try {
+                byte[] b = readBytes(in, length);
+                lastEnd = pos + b.length;
+                return b;
+            } finally {
+                closeQuietly(in);
+            }
+        }
+        seqStream = getBinaryStream(pos, remaining);
+        seqPos = pos;
+        // The connection keeps a few such streams and closes the least recently used.
+        conn.keepSeqReader(seqStream);
+        return readOn(length);
+    }
+
+    private byte[] readOn(int length) throws SQLException {
+        byte[] b;
+        try {
+            b = readBytes(seqStream, length);
+        } catch (SQLException e) {
+            closeSeqStream();
+            throw e;
+        }
+        seqPos += b.length;
+        lastEnd = seqPos;
+        if (b.length < length || seqPos > internalLength) {
+            closeSeqStream();
+        }
+        return b;
+    }
+
+    private byte[] readBytes(InputStream in, int length) throws SQLException {
+        byte[] buf = new byte[length];
+        int total = 0;
         try {
             while (total < length) {
                 int got = in.read(buf, total, length - total);
@@ -134,16 +193,26 @@ public class CUBRIDBlob implements Blob {
             }
         } catch (IOException e) {
             throw conn.lobStreamFailure(e);
-        } finally {
-            try {
-                in.close();
-            } catch (IOException e) {
-                // The read already produced its result; a failed close adds nothing the caller
-                // can act on.
-            }
         }
 
         return total < buf.length ? Arrays.copyOf(buf, total) : buf;
+    }
+
+    private void closeSeqStream() {
+        if (seqStream != null) {
+            conn.dropSeqReader(seqStream);
+            closeQuietly(seqStream);
+            seqStream = null;
+        }
+    }
+
+    private static void closeQuietly(InputStream in) {
+        try {
+            in.close();
+        } catch (IOException e) {
+            // The read already produced its result; a failed close adds nothing the caller can
+            // act on.
+        }
     }
 
     @Override
@@ -215,10 +284,11 @@ public class CUBRIDBlob implements Blob {
     }
 
     @Override
-    public void free() throws SQLException {
+    public synchronized void free() throws SQLException {
         if (upload != null) {
             upload.abort();
         }
+        closeSeqStream();
         conn = null;
         upload = null;
         internalLocator = null;

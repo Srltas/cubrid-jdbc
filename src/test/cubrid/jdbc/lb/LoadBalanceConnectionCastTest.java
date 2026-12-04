@@ -263,10 +263,10 @@ public final class LoadBalanceConnectionCastTest {
      *
      * <p>{@code getStreamSessionCount()} is called by the LOB upload too, on the connection it
      * sends over: the statement's, which is a leg's here, or the leg that made a {@code
-     * createBlob()} or {@code createClob()} value. The Clob reader list ({@code keepSeqReader},
-     * {@code touchSeqReader}, {@code dropSeqReader}) does reach this object, since a Clob read
-     * through it names this object as its connection; those bodies touch only the list every
-     * connection has, never {@code u_con}.
+     * createBlob()} or {@code createClob()} value. The list of kept Clob readers and Blob streams
+     * ({@code keepSeqReader}, {@code touchSeqReader}, {@code dropSeqReader}) does reach this
+     * object, since a Clob or Blob read through it names this object as its connection; those
+     * bodies touch only the list every connection has, never {@code u_con}.
      *
      * <p>{@code lobStreamFailure} reaches this object the same way, from a Blob or Clob read
      * through it. Its body touches {@code u_con} only through {@code createCUBRIDException}, which
@@ -294,13 +294,13 @@ public final class LoadBalanceConnectionCastTest {
                         + " confirm nothing hands a LoadBalanceConnection to a caller of it",
                 "[closeConnection(), createCUBRIDException(UError),"
                         + " createCUBRIDException(int, String, Throwable),"
-                        + " createCUBRIDException(int, Throwable), dropSeqReader(Reader),"
+                        + " createCUBRIDException(int, Throwable), dropSeqReader(Closeable),"
                         + " getStreamSessionCount(), isSavepointTopologySupported(),"
-                        + " isSchemaSupported(), keepSeqReader(Reader),"
+                        + " isSchemaSupported(), keepSeqReader(Closeable),"
                         + " lobStreamFailure(IOException), prepare(String, byte),"
                         + " removeStatement(Statement), streamAbort(), streamData(byte[]),"
                         + " streamData(byte[], int, int), streamEnd(), streamInit(int, byte[]),"
-                        + " touchSeqReader(Reader)]",
+                        + " touchSeqReader(Closeable)]",
                 packagePrivate.toString());
     }
 
