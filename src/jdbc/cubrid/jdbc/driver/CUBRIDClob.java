@@ -61,7 +61,7 @@ public class CUBRIDClob implements Clob {
     private static final int CLOB_MAX_IO_CHARS = 128 * 1024;
 
     private CUBRIDConnection conn;
-    private String charsetName;
+    private final Charset charset;
 
     private byte[] internalLocator;
     private byte[] internalContent;
@@ -70,8 +70,9 @@ public class CUBRIDClob implements Clob {
     private Writer uploadWriter;
     private long charsWritten;
 
-    // Where getSubString() can go on without starting over: its open reader, and the end of its
-    // last window.
+    // Lets a getSubString() call that starts where the previous one ended read on instead of
+    // starting over: the reader kept open, the position it has reached, and where the previous
+    // call ended.
     private PushbackReader seqReader;
     private long seqPos;
     private long lastEnd;
@@ -84,10 +85,9 @@ public class CUBRIDClob implements Clob {
         }
 
         this.conn = conn;
-        this.charsetName = charsetName;
+        this.charset = Charset.forName(charsetName);
         this.upload = new CUBRIDInternalLobUpload(conn, false, true);
-        this.uploadWriter =
-                new OutputStreamWriter(upload.outputStream(), Charset.forName(charsetName));
+        this.uploadWriter = new OutputStreamWriter(upload.outputStream(), charset);
     }
 
     /** A value read from a result set, whose column carried a locator, not the content. */
@@ -100,7 +100,7 @@ public class CUBRIDClob implements Clob {
         this.conn = conn;
         this.internalLocator = locator;
         this.internalLength = byteLength;
-        this.charsetName = charsetName;
+        this.charset = Charset.forName(charsetName);
     }
 
     /**
@@ -115,7 +115,7 @@ public class CUBRIDClob implements Clob {
         this.conn = conn;
         this.internalContent = content;
         this.internalLength = content.length;
-        this.charsetName = charsetName;
+        this.charset = Charset.forName(charsetName);
     }
 
     CUBRIDInternalLobUpload getUpload() {
@@ -134,10 +134,7 @@ public class CUBRIDClob implements Clob {
                 uploadWriter.close();
             } catch (IOException e) {
                 upload.abort();
-                if (e.getCause() instanceof SQLException) {
-                    throw (SQLException) e.getCause();
-                }
-                throw conn.createCUBRIDException(CUBRIDJDBCErrorCode.ioexception_in_stream, e);
+                throw conn.lobStreamFailure(e);
             }
         }
         upload.finish();
@@ -167,10 +164,6 @@ public class CUBRIDClob implements Clob {
      * offset. Compared as charsets, so an alias such as latin1 counts too.
      */
     private boolean isSingleByteCharset() {
-        if (charsetName == null) {
-            return false;
-        }
-        Charset charset = Charset.forName(charsetName);
         return charset.equals(StandardCharsets.ISO_8859_1)
                 || charset.equals(StandardCharsets.US_ASCII);
     }
@@ -205,7 +198,7 @@ public class CUBRIDClob implements Clob {
     private void readAll(StringBuilder sb) throws SQLException {
         checkReadable();
         if (internalContent != null) {
-            String whole = new String(internalContent, Charset.forName(charsetName));
+            String whole = new String(internalContent, charset);
             if (sb != null) {
                 sb.append(whole);
             }
@@ -228,17 +221,17 @@ public class CUBRIDClob implements Clob {
                 }
             }
         } catch (IOException e) {
-            if (e.getCause() instanceof SQLException) {
-                throw (SQLException) e.getCause();
-            }
-            throw conn.createCUBRIDException(CUBRIDJDBCErrorCode.ioexception_in_stream, e);
+            throw conn.lobStreamFailure(e);
         } finally {
             closeQuietly(in);
         }
         knownChars = count;
     }
 
-    /** Windows read in order go on with one reader instead of starting over each time. */
+    /**
+     * Calls that read the value in order, each starting where the previous one ended, share one
+     * reader instead of reading from the start each time.
+     */
     @Override
     public synchronized String getSubString(long pos, int length) throws SQLException {
         checkReadable();
@@ -265,7 +258,8 @@ public class CUBRIDClob implements Clob {
             try {
                 return readOn(length);
             } catch (SQLException e) {
-                // The cursor is gone with its transaction; start over below.
+                // The server drops the kept reader's handle when its transaction ends, so the
+                // read fails; open a new reader below instead.
                 closeSeqReader();
             }
         } else {
@@ -274,7 +268,8 @@ public class CUBRIDClob implements Clob {
 
         Reader in = openReader(pos);
         if (pos != lastEnd) {
-            // A lone window keeps no cursor open.
+            // Not a continuation of the previous call: read this range and close the reader, so
+            // a one-off call leaves no server handle open.
             try {
                 String s = readChars(in, length);
                 lastEnd = pos + s.length();
@@ -309,7 +304,7 @@ public class CUBRIDClob implements Clob {
         return s;
     }
 
-    /** A window that ends where the value does lets the reader go now. */
+    /** Whether the value ends right after what was read, so the reader can be closed now. */
     private boolean atEnd() {
         try {
             int ch = seqReader.read();
@@ -318,7 +313,8 @@ public class CUBRIDClob implements Clob {
             }
             seqReader.unread(ch);
         } catch (IOException e) {
-            // Left to the next window, which starts over if the reader is gone.
+            // The peek failed: answer "not at the end" and leave it to the next getSubString()
+            // call, which opens a new reader if this one is gone.
         }
         return false;
     }
@@ -335,10 +331,7 @@ public class CUBRIDClob implements Clob {
                 total += got;
             }
         } catch (IOException e) {
-            if (e.getCause() instanceof SQLException) {
-                throw (SQLException) e.getCause();
-            }
-            throw conn.createCUBRIDException(CUBRIDJDBCErrorCode.ioexception_in_stream, e);
+            throw conn.lobStreamFailure(e);
         }
         return new String(buf, 0, total);
     }
@@ -374,7 +367,7 @@ public class CUBRIDClob implements Clob {
         }
 
         if (internalContent != null) {
-            String whole = new String(internalContent, Charset.forName(charsetName));
+            String whole = new String(internalContent, charset);
             int from = (int) Math.min(pos - 1, whole.length());
             String tail = whole.substring(from);
             if (length < tail.length()) {
@@ -396,11 +389,8 @@ public class CUBRIDClob implements Clob {
         Reader in =
                 new InputStreamReader(
                         new CUBRIDInternalLobInputStream(
-                                conn.getUConnection(),
-                                internalLocator,
-                                internalLength,
-                                bytePerChar ? pos - 1 : 0),
-                        Charset.forName(charsetName));
+                                conn, internalLocator, internalLength, bytePerChar ? pos - 1 : 0),
+                        charset);
         if (!bytePerChar && pos > 1) {
             long toSkip = pos - 1;
             try {
@@ -413,10 +403,7 @@ public class CUBRIDClob implements Clob {
                 }
             } catch (IOException e) {
                 closeQuietly(in);
-                if (e.getCause() instanceof SQLException) {
-                    throw (SQLException) e.getCause();
-                }
-                throw conn.createCUBRIDException(CUBRIDJDBCErrorCode.ioexception_in_stream, e);
+                throw conn.lobStreamFailure(e);
             }
         }
         return in;
@@ -429,8 +416,7 @@ public class CUBRIDClob implements Clob {
         if (internalContent != null) {
             return new ByteArrayInputStream(internalContent);
         }
-        return new CUBRIDInternalLobInputStream(
-                conn.getUConnection(), internalLocator, internalLength, 0);
+        return new CUBRIDInternalLobInputStream(conn, internalLocator, internalLength, 0);
     }
 
     @Override
@@ -461,10 +447,7 @@ public class CUBRIDClob implements Clob {
         try {
             writeChars(chars, 0, len);
         } catch (IOException e) {
-            if (e.getCause() instanceof SQLException) {
-                throw (SQLException) e.getCause();
-            }
-            throw conn.createCUBRIDException(CUBRIDJDBCErrorCode.ioexception_in_stream, e);
+            throw conn.lobStreamFailure(e);
         }
         return len;
     }
@@ -580,7 +563,7 @@ public class CUBRIDClob implements Clob {
             return new String(internalLocator, StandardCharsets.US_ASCII);
         }
         if (internalContent != null) {
-            return new String(internalContent, Charset.forName(charsetName));
+            return new String(internalContent, charset);
         }
         return "CUBRIDClob[internal, length=" + charsWritten + "]";
     }

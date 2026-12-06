@@ -50,12 +50,20 @@ import java.util.Objects;
 class CUBRIDInternalLobInputStream extends InputStream {
     private static final int CHUNK_SIZE = 128 * 1024;
 
-    /** STREAM_KIND_INTERNAL_LOB_READ, as the engine's internal_lob_stream_kind.h defines it. */
+    /** As the engine's internal_lob_stream_kind.h defines it. */
     private static final int STREAM_KIND_INTERNAL_LOB_READ = 4;
 
     private static final int READ_CONFIG_VERSION = 1;
 
+    private final CUBRIDConnection conn;
+
+    /**
+     * Fetched once, not on each read: getUConnection() takes the connection's lock, and the
+     * connection's close() holds that lock while it waits for a getSubString() reader to finish
+     * reading here, so the two would wait for each other.
+     */
     private final UConnection uconn;
+
     private final byte[] locator;
     private final long totalLength;
     private final long startOffset;
@@ -73,14 +81,17 @@ class CUBRIDInternalLobInputStream extends InputStream {
     private boolean closed;
 
     CUBRIDInternalLobInputStream(
-            UConnection uconn, byte[] locator, long totalLength, long startOffset) {
-        this(uconn, locator, totalLength, startOffset, -1);
+            CUBRIDConnection conn, byte[] locator, long totalLength, long startOffset)
+            throws SQLException {
+        this(conn, locator, totalLength, startOffset, -1);
     }
 
     /** A negative length reads to the end. */
     CUBRIDInternalLobInputStream(
-            UConnection uconn, byte[] locator, long totalLength, long startOffset, long length) {
-        this.uconn = uconn;
+            CUBRIDConnection conn, byte[] locator, long totalLength, long startOffset, long length)
+            throws SQLException {
+        this.conn = conn;
+        this.uconn = conn.getUConnection();
         this.locator = locator;
         this.totalLength = totalLength;
         this.startOffset = startOffset;
@@ -105,10 +116,10 @@ class CUBRIDInternalLobInputStream extends InputStream {
 
     /**
      * The server's error (code and message) rides along as the cause, so the Clob/Blob can rethrow
-     * it as is.
+     * it as is through {@link CUBRIDConnection#lobStreamFailure}.
      */
     private IOException serverFailure(String what) {
-        SQLException cause = new CUBRIDException(uconn.getRecentError());
+        SQLException cause = conn.createCUBRIDException(uconn.getRecentError());
         return new IOException(what + ": " + cause.getMessage(), cause);
     }
 
@@ -125,8 +136,8 @@ class CUBRIDInternalLobInputStream extends InputStream {
             return true;
         }
         if (delivered >= endLimit || eof) {
-            // The value (or the requested window) is spent: let the handle go now rather than wait
-            // for a close() that a caller reading to the end has no reason to make.
+            // Everything asked for has been read: release the handle now rather than wait for a
+            // close() that a caller reading to the end has no reason to make.
             releaseHandle();
             return false;
         }
@@ -154,8 +165,9 @@ class CUBRIDInternalLobInputStream extends InputStream {
             got = reply[0];
             flags = reply[1];
         } else {
-            // A failed read leaves the handle to close(): released already, unless the request
-            // never ran.
+            // If the read fails, the server has already dropped the handle, unless the request
+            // never reached it. Either way close() releases it: releasing a handle the server no
+            // longer has is not an error.
             got =
                     uconn.getStream()
                             .read(handle, chunk, 0, want, UStream.FLAG_RELEASE_AT_EOF, reply);

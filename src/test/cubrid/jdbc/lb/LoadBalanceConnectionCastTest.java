@@ -267,6 +267,10 @@ public final class LoadBalanceConnectionCastTest {
      * {@code touchSeqReader}, {@code dropSeqReader}) does reach this object, since a Clob read
      * through it names this object as its connection; those bodies touch only the list every
      * connection has, never {@code u_con}.
+     *
+     * <p>{@code lobStreamFailure} reaches this object the same way, from a Blob or Clob read
+     * through it. Its body touches {@code u_con} only through {@code createCUBRIDException}, which
+     * skips the logging when {@code u_con} is null.
      */
     @Test
     public void packagePrivateMembersAreTheKnownUnreachableSet() {
@@ -292,7 +296,8 @@ public final class LoadBalanceConnectionCastTest {
                         + " createCUBRIDException(int, String, Throwable),"
                         + " createCUBRIDException(int, Throwable), dropSeqReader(Reader),"
                         + " getStreamSessionCount(), isSavepointTopologySupported(),"
-                        + " isSchemaSupported(), keepSeqReader(Reader), prepare(String, byte),"
+                        + " isSchemaSupported(), keepSeqReader(Reader),"
+                        + " lobStreamFailure(IOException), prepare(String, byte),"
                         + " removeStatement(Statement), streamAbort(), streamData(byte[]),"
                         + " streamData(byte[], int, int), streamEnd(), streamInit(int, byte[]),"
                         + " touchSeqReader(Reader)]",

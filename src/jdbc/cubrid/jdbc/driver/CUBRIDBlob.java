@@ -133,10 +133,7 @@ public class CUBRIDBlob implements Blob {
                 total += got;
             }
         } catch (IOException e) {
-            if (e.getCause() instanceof SQLException) {
-                throw (SQLException) e.getCause();
-            }
-            throw conn.createCUBRIDException(CUBRIDJDBCErrorCode.ioexception_in_stream, e);
+            throw conn.lobStreamFailure(e);
         } finally {
             try {
                 in.close();
@@ -172,7 +169,7 @@ public class CUBRIDBlob implements Blob {
         }
 
         return new CUBRIDInternalLobInputStream(
-                conn.getUConnection(), internalLocator, internalLength, pos - 1, length);
+                conn, internalLocator, internalLength, pos - 1, length);
     }
 
     @Override

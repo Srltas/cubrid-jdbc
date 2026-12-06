@@ -108,6 +108,29 @@ public final class InternalLobTest {
         }
     }
 
+    /** A server error in a read reaches the caller as that error, not as an I/O failure. */
+    @Test
+    public void aServerErrorInAReadKeepsItsCode() throws Exception {
+        StreamSocket socket = new StreamSocket(UConnection.PROTOCOL_V13, 0);
+        CUBRIDConnection conn = connection(socket);
+
+        socket.refuseNextRequest(-1234, "no such locator");
+        try {
+            new CUBRIDBlob(conn, 10, LOCATOR).getBytes(1, 10);
+            fail("a BLOB read the server refused");
+        } catch (SQLException e) {
+            assertEquals(-1234, e.getErrorCode());
+        }
+
+        socket.refuseNextRequest(-1234, "no such locator");
+        try {
+            new CUBRIDClob(conn, 10, LOCATOR, "UTF-8").getSubString(1, 5);
+            fail("a CLOB read the server refused");
+        } catch (SQLException e) {
+            assertEquals(-1234, e.getErrorCode());
+        }
+    }
+
     private static CUBRIDConnection connection(StreamSocket socket) {
         return new CUBRIDConnection(socket, "jdbc:cubrid:test", "dba");
     }

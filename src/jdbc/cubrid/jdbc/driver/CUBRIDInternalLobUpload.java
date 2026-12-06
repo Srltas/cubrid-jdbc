@@ -66,8 +66,8 @@ import java.util.concurrent.ConcurrentHashMap;
 class CUBRIDInternalLobUpload {
     static final long MAX_LENGTH = 0x100000000L;
 
-    /** STREAM_KIND_INTERNAL_LOB, as the engine's internal_lob_stream_kind.h defines it. */
-    private static final int STREAM_KIND = 1;
+    /** As the engine's internal_lob_stream_kind.h defines it. */
+    private static final int STREAM_KIND_INTERNAL_LOB = 1;
 
     private static final int CONFIG_VERSION = 1;
     private static final int CHUNK_SIZE = 1024 * 1024;
@@ -186,6 +186,7 @@ class CUBRIDInternalLobUpload {
         Writer w =
                 new OutputStreamWriter(
                         upload.outputStream(), Charset.forName(conn.getUConnection().getCharset()));
+        // At up to 4 bytes a char, a full buffer encodes to one chunk at most.
         char[] buf = new char[CHUNK_SIZE / 4];
         long read = 0;
         boolean done = false;
@@ -211,10 +212,7 @@ class CUBRIDInternalLobUpload {
             w.close();
             done = true;
         } catch (IOException e) {
-            if (e.getCause() instanceof SQLException) {
-                throw (SQLException) e.getCause();
-            }
-            throw conn.createCUBRIDException(CUBRIDJDBCErrorCode.ioexception_in_stream, e);
+            throw conn.lobStreamFailure(e);
         } finally {
             if (!done) {
                 upload.abort();
@@ -376,7 +374,7 @@ class CUBRIDInternalLobUpload {
                         .putLong(-1)
                         .array();
         synchronized (conn) {
-            conn.streamInit(STREAM_KIND, config);
+            conn.streamInit(STREAM_KIND_INTERNAL_LOB, config);
             conn.u_con.noteStreamSessionChange();
             session = conn.getStreamSessionCount();
         }

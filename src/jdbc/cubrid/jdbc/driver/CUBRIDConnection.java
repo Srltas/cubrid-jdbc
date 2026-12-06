@@ -1361,6 +1361,14 @@ public class CUBRIDConnection implements Connection {
         return e;
     }
 
+    /** The SQLException a LOB stream carried as the cause of e, or else e as an I/O failure. */
+    SQLException lobStreamFailure(IOException e) {
+        if (e.getCause() instanceof SQLException) {
+            return (SQLException) e.getCause();
+        }
+        return createCUBRIDException(CUBRIDJDBCErrorCode.ioexception_in_stream, e);
+    }
+
     /* JDK 1.6 */
     public NClob createNClob() throws SQLException {
         throw CUBRIDException.notSupported();

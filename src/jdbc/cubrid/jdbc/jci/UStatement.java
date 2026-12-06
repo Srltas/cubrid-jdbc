@@ -532,7 +532,9 @@ public class UStatement implements AutoCloseable {
 
     /** Each upload is made for one binding, so it is released if discarded before an execute. */
     public void bindInternalLobUpload(int index, boolean blob, long token, long dataLength) {
-        // The marker names an internal LOB already streamed to the server.
+        // Names an internal LOB already streamed to the server:
+        // @internal_lob_upload:<B|C>:<token>:<byte length>:<logical length>, the last being the
+        // length the engine checks, in bits for a BLOB and in bytes for a CLOB.
         String marker =
                 "@internal_lob_upload:"
                         + (blob ? "B:" : "C:")
@@ -540,7 +542,7 @@ public class UStatement implements AutoCloseable {
                         + ":"
                         + dataLength
                         + ":"
-                        + (blob ? dataLength * 8 : dataLength);
+                        + (blob ? dataLength * Byte.SIZE : dataLength);
         bindValue(
                 index,
                 blob ? UUType.U_TYPE_INTERNAL_BLOB_UPLOAD : UUType.U_TYPE_INTERNAL_CLOB_UPLOAD,
