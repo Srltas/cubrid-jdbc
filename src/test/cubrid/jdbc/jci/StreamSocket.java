@@ -41,11 +41,14 @@ import java.util.Vector;
 /**
  * A connected socket with no server behind it, like {@code LegTransactionEndNotifyTest}'s: the CAS
  * protocol version and the CAS info of the last reply are what the test sets, requests are kept,
- * and the one reply there is is the one a test queues: a refusal or a body.
+ * and the replies the requests read are the ones a test queues: a refusal or a body for each.
  */
 public final class StreamSocket extends UConnection {
 
     private final ByteArrayOutputStream sent = new ByteArrayOutputStream();
+
+    /** The replies the coming requests read, in order. */
+    private final ByteArrayOutputStream replies = new ByteArrayOutputStream();
 
     private int commits;
 
@@ -107,11 +110,12 @@ public final class StreamSocket extends UConnection {
 
     /** The CAS answers the next request with this server error, and the same CAS info. */
     public void refuseNextRequest(final int serverError, final String message) {
-        byte[] text = message.getBytes(StandardCharsets.US_ASCII);
-        ByteBuffer reply = ByteBuffer.allocate(8 + 8 + text.length + 1);
-        reply.putInt(8 + text.length + 1).put(casInfo);
-        reply.putInt(UErrorCode.DBMS_ERROR_INDICATOR).putInt(serverError).put(text).put((byte) 0);
-        input = new UTimedDataInputStream(new ByteArrayInputStream(reply.array()), "cas", 0);
+        queue(refusal(serverError, message), false);
+    }
+
+    /** After the replies queued so far, the CAS answers one more request with this server error. */
+    public void thenRefuse(final int serverError, final String message) {
+        queue(refusal(serverError, message), true);
     }
 
     /**
@@ -124,9 +128,12 @@ public final class StreamSocket extends UConnection {
 
     /** The CAS answers the next request with this result code and this body after it. */
     public void replyNext(final int resultCode, final byte[] body) {
-        ByteBuffer reply = ByteBuffer.allocate(8 + 4 + body.length);
-        reply.putInt(4 + body.length).put(casInfo).putInt(resultCode).put(body);
-        input = new UTimedDataInputStream(new ByteArrayInputStream(reply.array()), "cas", 0);
+        queue(reply(resultCode, body), false);
+    }
+
+    /** After the replies queued so far, the CAS answers one more request with this body. */
+    public void thenReply(final byte[] body) {
+        queue(reply(0, body), true);
     }
 
     /**
@@ -146,7 +153,35 @@ public final class StreamSocket extends UConnection {
 
     /** The CAS is gone: the next request reads end of stream where its reply should be. */
     public void loseCas() {
-        input = new UTimedDataInputStream(new ByteArrayInputStream(new byte[0]), "cas", 0);
+        queue(new byte[0], false);
+    }
+
+    private byte[] refusal(final int serverError, final String message) {
+        byte[] text = message.getBytes(StandardCharsets.US_ASCII);
+        ByteBuffer reply = ByteBuffer.allocate(8 + 8 + text.length + 1);
+        reply.putInt(8 + text.length + 1).put(casInfo);
+        reply.putInt(UErrorCode.DBMS_ERROR_INDICATOR).putInt(serverError).put(text).put((byte) 0);
+        return reply.array();
+    }
+
+    private byte[] reply(final int resultCode, final byte[] body) {
+        ByteBuffer reply = ByteBuffer.allocate(8 + 4 + body.length);
+        reply.putInt(4 + body.length).put(casInfo).putInt(resultCode).put(body);
+        return reply.array();
+    }
+
+    /**
+     * Puts a reply where the requests read it, after the replies queued so far or in their place.
+     * Queue every reply before the requests that read them.
+     */
+    private void queue(final byte[] reply, final boolean afterQueued) {
+        if (!afterQueued) {
+            replies.reset();
+        }
+        replies.write(reply, 0, reply.length);
+        input =
+                new UTimedDataInputStream(
+                        new ByteArrayInputStream(replies.toByteArray()), "cas", 0);
     }
 
     /** Whether the next request reconnects first. */

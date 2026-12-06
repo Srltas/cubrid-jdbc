@@ -32,6 +32,7 @@ package cubrid.jdbc.driver;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import cubrid.jdbc.jci.StreamSocket;
@@ -54,6 +55,9 @@ import org.junit.Test;
 public final class InternalLobTest {
 
     private static final byte[] LOCATOR = "lob:1".getBytes(StandardCharsets.US_ASCII);
+
+    /** The server's answer for a handle it no longer has, as after its transaction ended. */
+    private static final int ER_STREAM_NOT_OPEN = -1218;
 
     /** "From byte 2 to the end", asked with the largest length, reads to the end. */
     @Test
@@ -131,18 +135,70 @@ public final class InternalLobTest {
         }
     }
 
+    /**
+     * A read whose handle went with its transaction opens again at the next byte, not the first.
+     */
+    @Test
+    public void aReadCutOffWithItsTransactionOpensAgainWhereItStopped() throws Exception {
+        StreamSocket socket = new StreamSocket(UConnection.PROTOCOL_V13, 0);
+        InputStream in = new CUBRIDBlob(connection(socket), 10, LOCATOR).getBinaryStream();
+        socket.replyNext(readOpenReply(new byte[] {0, 1, 2, 3, 4}, 0));
+        socket.thenRefuse(ER_STREAM_NOT_OPEN, "the stream is not open");
+        socket.thenReply(readOpenReply(new byte[] {5, 6, 7, 8, 9}));
+
+        assertArrayEquals(new byte[] {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}, readAll(in));
+        assertTrue("opened again from byte 5", hasSent(socket, readFrom(5)));
+    }
+
+    /** Closing the connection releases the handle of a Blob stream kept between getBytes(). */
+    @Test
+    public void closingTheConnectionReleasesAKeptBlobStream() throws Exception {
+        StreamSocket socket = new StreamSocket(UConnection.PROTOCOL_V13, 0);
+        CUBRIDConnection conn = connection(socket);
+        Blob blob = new CUBRIDBlob(conn, 10, LOCATOR);
+        socket.replyNext(readOpenReply(new byte[] {0, 1, 2}));
+        blob.getBytes(1, 3);
+        // This window goes on from the last one, so its stream stays open for the next.
+        socket.replyNext(readOpenReply(new byte[] {3, 4, 5, 6, 7, 8, 9}, 0));
+        blob.getBytes(4, 3);
+        int sent = socket.sent().length;
+
+        conn.close();
+
+        assertTrue("a release went out", socket.sent().length > sent);
+    }
+
     private static CUBRIDConnection connection(StreamSocket socket) {
         return new CUBRIDConnection(socket, "jdbc:cubrid:test", "dba");
     }
 
     /** The CAS's reply to a read open: the handle, then the piece, released at its end. */
     private static byte[] readOpenReply(byte[] piece) {
+        return readOpenReply(piece, UStream.FLAG_EOF | UStream.FLAG_RELEASED);
+    }
+
+    /** The CAS's reply to a read open: the handle, then the piece, with these flags. */
+    private static byte[] readOpenReply(byte[] piece, int flags) {
         return ByteBuffer.allocate(Long.BYTES + Integer.BYTES * 2 + piece.length)
                 .putLong(77L)
                 .putInt(piece.length)
-                .putInt(UStream.FLAG_EOF | UStream.FLAG_RELEASED)
+                .putInt(flags)
                 .put(piece)
                 .array();
+    }
+
+    /** The end of a read open's config: where the read starts, then the value's locator. */
+    private static byte[] readFrom(long offset) {
+        return ByteBuffer.allocate(Long.BYTES + LOCATOR.length)
+                .putLong(offset)
+                .put(LOCATOR)
+                .array();
+    }
+
+    /** Whether these bytes went out in a row in the requests sent so far. */
+    private static boolean hasSent(StreamSocket socket, byte[] bytes) {
+        String sent = new String(socket.sent(), StandardCharsets.ISO_8859_1);
+        return sent.contains(new String(bytes, StandardCharsets.ISO_8859_1));
     }
 
     private static byte[] readAll(InputStream in) throws IOException {
