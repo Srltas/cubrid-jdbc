@@ -1676,25 +1676,57 @@ public class LoadBalanceConnection extends CUBRIDConnection {
         return prepareStatement(sql);
     }
 
-    /* ===== Connection: client info API (unsupported, as in the core driver) =====*/
-    public void setClientInfo(String name, String value) throws SQLClientInfoException {
-        SQLClientInfoException clientEx = new SQLClientInfoException();
-        clientEx.initCause(new UnsupportedOperationException());
-        throw clientEx;
+    /* ===== Connection: client info API =====*/
+    public void setClientInfo(final String name, final String value) throws SQLClientInfoException {
+        try {
+            checkClosed();
+            if (isSessionInitialized()) {
+                runRwCommand(
+                        "setClientInfo",
+                        new SqlExecution<Void>() {
+                            public Void run() throws SQLException {
+                                getPhysicalConnForCmd(SessionLeg.RW).setClientInfo(name, value);
+                                return null;
+                            }
+                        });
+            }
+        } catch (SQLClientInfoException e) {
+            throw e;
+        } catch (SQLException e) {
+            throw LbExceptions.clientInfoFailed(e, Collections.singleton(name));
+        }
     }
 
-    public void setClientInfo(Properties properties) throws SQLClientInfoException {
-        SQLClientInfoException clientEx = new SQLClientInfoException();
-        clientEx.initCause(new UnsupportedOperationException());
-        throw clientEx;
+    public void setClientInfo(final Properties properties) throws SQLClientInfoException {
+        try {
+            checkClosed();
+            if (isSessionInitialized()) {
+                runRwCommand(
+                        "setClientInfo",
+                        new SqlExecution<Void>() {
+                            public Void run() throws SQLException {
+                                getPhysicalConnForCmd(SessionLeg.RW).setClientInfo(properties);
+                                return null;
+                            }
+                        });
+            }
+        } catch (SQLClientInfoException e) {
+            throw e;
+        } catch (SQLException e) {
+            throw LbExceptions.clientInfoFailed(
+                    e,
+                    properties == null ? Collections.emptySet() : properties.stringPropertyNames());
+        }
     }
 
-    public String getClientInfo(String name) throws SQLException {
-        throw LbExceptions.featureNotSupported();
+    public String getClientInfo(final String name) throws SQLException {
+        checkClosed();
+        return null;
     }
 
     public Properties getClientInfo() throws SQLException {
-        throw LbExceptions.featureNotSupported();
+        checkClosed();
+        return new Properties();
     }
 
     /* ===== Connection: basic property API =====*/

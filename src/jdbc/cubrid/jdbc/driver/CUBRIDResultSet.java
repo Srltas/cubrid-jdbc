@@ -754,7 +754,7 @@ public class CUBRIDResultSet implements ResultSet {
     public synchronized int findColumn(String columnName) throws SQLException {
         checkIsOpen();
 
-        Integer index = col_name_to_index.get(columnName.toLowerCase());
+        Integer index = columnName == null ? null : col_name_to_index.get(columnName.toLowerCase());
         if (index == null) {
             throw con.createCUBRIDException(CUBRIDJDBCErrorCode.invalid_column_name, null);
         }
@@ -994,7 +994,7 @@ public class CUBRIDResultSet implements ResultSet {
         if (direction != FETCH_FORWARD
                 && direction != FETCH_REVERSE
                 && direction != FETCH_UNKNOWN) {
-            throw new IllegalArgumentException();
+            throw con.createCUBRIDException(CUBRIDJDBCErrorCode.invalid_value, null);
         }
 
         fetch_direction = direction;
@@ -1021,7 +1021,7 @@ public class CUBRIDResultSet implements ResultSet {
         checkIsOpen();
 
         if (rows < 0) {
-            throw new IllegalArgumentException();
+            throw con.createCUBRIDException(CUBRIDJDBCErrorCode.invalid_value, null);
         }
 
         fetch_size = rows;
@@ -1155,7 +1155,7 @@ public class CUBRIDResultSet implements ResultSet {
         checkColumnIsUpdatable(columnIndex);
 
         if (length < 0) {
-            throw new IllegalArgumentException();
+            throw con.createCUBRIDException(CUBRIDJDBCErrorCode.negative_value_for_length, null);
         }
 
         byte[] value = new byte[length];
@@ -1181,7 +1181,7 @@ public class CUBRIDResultSet implements ResultSet {
         checkColumnIsUpdatable(columnIndex);
 
         if (length < 0) {
-            throw new IllegalArgumentException();
+            throw con.createCUBRIDException(CUBRIDJDBCErrorCode.negative_value_for_length, null);
         }
 
         byte[] value = new byte[length];
@@ -1213,7 +1213,7 @@ public class CUBRIDResultSet implements ResultSet {
         checkColumnIsUpdatable(columnIndex);
 
         if (length < 0) {
-            throw new IllegalArgumentException();
+            throw con.createCUBRIDException(CUBRIDJDBCErrorCode.negative_value_for_length, null);
         }
 
         char[] value = new char[length];

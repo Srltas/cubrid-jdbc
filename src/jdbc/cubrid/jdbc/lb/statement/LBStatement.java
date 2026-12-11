@@ -479,11 +479,11 @@ public class LBStatement extends CUBRIDStatement {
     }
 
     public void setPoolable(boolean poolable) throws SQLException {
-        throw LbExceptions.featureNotSupported();
+        super.setPoolable(poolable);
     }
 
     public boolean isPoolable() throws SQLException {
-        throw LbExceptions.featureNotSupported();
+        return super.isPoolable();
     }
 
     public void closeOnCompletion() throws SQLException {

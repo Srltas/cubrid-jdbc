@@ -106,6 +106,7 @@ public class CUBRIDStatement implements Statement {
     private int result_index;
     private boolean is_from_current_transaction;
     private int lastShardId;
+    boolean poolable;
 
     protected CUBRIDStatement(CUBRIDConnection c, int t, int concur, int hold) {
         con = c;
@@ -294,7 +295,7 @@ public class CUBRIDStatement implements Statement {
     public synchronized void setMaxFieldSize(int max) throws SQLException {
         checkIsOpen();
         if (max < 0) {
-            throw new IllegalArgumentException();
+            throw con.createCUBRIDException(CUBRIDJDBCErrorCode.invalid_value, null);
         }
         max_field_size = max;
     }
@@ -307,7 +308,7 @@ public class CUBRIDStatement implements Statement {
     public synchronized void setMaxRows(int max) throws SQLException {
         checkIsOpen();
         if (max < 0) {
-            throw new IllegalArgumentException();
+            throw con.createCUBRIDException(CUBRIDJDBCErrorCode.invalid_value, null);
         }
         max_rows = max;
     }
@@ -324,7 +325,7 @@ public class CUBRIDStatement implements Statement {
     public synchronized void setQueryTimeout(int seconds) throws SQLException {
         checkIsOpen();
         if (seconds < 0 || seconds > UConnection.MAX_QUERY_TIMEOUT) {
-            throw new IllegalArgumentException();
+            throw con.createCUBRIDException(CUBRIDJDBCErrorCode.invalid_value, null);
         }
         query_timeout = seconds;
     }
@@ -455,7 +456,7 @@ public class CUBRIDStatement implements Statement {
                 fetch_direction = direction;
                 break;
             default:
-                throw new IllegalArgumentException();
+                throw con.createCUBRIDException(CUBRIDJDBCErrorCode.invalid_value, null);
         }
     }
 
@@ -467,7 +468,7 @@ public class CUBRIDStatement implements Statement {
     public synchronized void setFetchSize(int rows) throws SQLException {
         checkIsOpen();
         if (rows < 0) {
-            throw new IllegalArgumentException();
+            throw con.createCUBRIDException(CUBRIDJDBCErrorCode.invalid_value, null);
         }
         fetch_size = rows;
     }
@@ -861,13 +862,15 @@ public class CUBRIDStatement implements Statement {
     }
 
     /* JDK 1.6 */
-    public boolean isPoolable() throws SQLException {
-        throw CUBRIDException.notSupported();
+    public synchronized boolean isPoolable() throws SQLException {
+        checkIsOpen();
+        return poolable;
     }
 
     /* JDK 1.6 */
-    public void setPoolable(boolean poolable) throws SQLException {
-        throw CUBRIDException.notSupported();
+    public synchronized void setPoolable(boolean poolable) throws SQLException {
+        checkIsOpen();
+        this.poolable = poolable;
     }
 
     /* JDK 1.6 */

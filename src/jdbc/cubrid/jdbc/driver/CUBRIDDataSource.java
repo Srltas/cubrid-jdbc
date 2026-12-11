@@ -148,6 +148,6 @@ public class CUBRIDDataSource extends CUBRIDDataSourceBase
 
     /* JDK 1.7 */
     public Logger getParentLogger() {
-        throw new java.lang.UnsupportedOperationException();
+        return CUBRIDDriver.PARENT_LOGGER;
     }
 }

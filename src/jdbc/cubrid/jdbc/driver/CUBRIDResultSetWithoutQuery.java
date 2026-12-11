@@ -414,9 +414,6 @@ class CUBRIDResultSetWithoutQuery implements ResultSet {
 
     public synchronized int findColumn(String columnName) throws SQLException {
         checkIsOpen();
-        if (columnName == null) {
-            throw new IllegalArgumentException();
-        }
         int i;
         for (i = 0; i < this.column_name.length; i++) {
             if (column_name[i].equalsIgnoreCase(columnName)) return i + 1;
@@ -1002,8 +999,9 @@ class CUBRIDResultSetWithoutQuery implements ResultSet {
     }
 
     /* JDK 1.6 */
-    public int getHoldability() throws SQLException {
-        throw CUBRIDException.notSupported();
+    public synchronized int getHoldability() throws SQLException {
+        checkIsOpen();
+        return HOLD_CURSORS_OVER_COMMIT;
     }
 
     /* JDK 1.6 */
