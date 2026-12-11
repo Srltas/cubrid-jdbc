@@ -43,6 +43,8 @@ import cubrid.jdbc.lb.LbTestSettings;
 import cubrid.jdbc.lb.LoadBalanceConnection;
 import cubrid.jdbc.lb.route.Router.RouteTarget;
 import cubrid.sql.CUBRIDOID;
+import java.io.ByteArrayInputStream;
+import java.io.StringReader;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -52,6 +54,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
+import java.sql.SQLFeatureNotSupportedException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
@@ -560,7 +563,8 @@ public class LBPreparedStatementExecutionTest {
         try {
             statement.executeBatch();
             fail("Expected the replay of the unbindable row to fail");
-        } catch (IllegalArgumentException expected) {
+        } catch (SQLFeatureNotSupportedException expected) {
+            assertEquals(CUBRIDJDBCErrorCode.not_supported, expected.getErrorCode());
         }
         statement.clearBatch();
 
@@ -689,8 +693,9 @@ public class LBPreparedStatementExecutionTest {
         statement.addBatch();
         try {
             statement.setObject(1, new Object());
-            fail("Expected IllegalArgumentException from the setter");
-        } catch (IllegalArgumentException expected) {
+            fail("Expected SQLFeatureNotSupportedException from the setter");
+        } catch (SQLFeatureNotSupportedException expected) {
+            assertEquals(CUBRIDJDBCErrorCode.not_supported, expected.getErrorCode());
         }
         statement.setInt(1, 10);
         statement.addBatch();
@@ -709,12 +714,44 @@ public class LBPreparedStatementExecutionTest {
         statement.setInt(1, 5);
         try {
             statement.setObject(1, new Object());
-            fail("Expected IllegalArgumentException from the setter");
-        } catch (IllegalArgumentException expected) {
+            fail("Expected SQLFeatureNotSupportedException from the setter");
+        } catch (SQLFeatureNotSupportedException expected) {
+            assertEquals(CUBRIDJDBCErrorCode.not_supported, expected.getErrorCode());
         }
         statement.executeUpdate();
 
         assertEquals(Arrays.asList(5), context.sentUpdates);
+    }
+
+    @Test
+    public void assertNegativeStreamLengthIsRefusedInTheSetterLikeCore() throws Exception {
+        PreparedStatement statement = connection.prepareStatement("INSERT INTO t(v) VALUES (?)");
+        try {
+            statement.setAsciiStream(1, new ByteArrayInputStream(new byte[0]), -1);
+            fail("Expected SQLException from the setter");
+        } catch (SQLException expected) {
+            assertEquals(CUBRIDJDBCErrorCode.negative_value_for_length, expected.getErrorCode());
+        }
+        try {
+            statement.setBinaryStream(1, new ByteArrayInputStream(new byte[0]), -1);
+            fail("Expected SQLException from the setter");
+        } catch (SQLException expected) {
+            assertEquals(CUBRIDJDBCErrorCode.negative_value_for_length, expected.getErrorCode());
+        }
+        try {
+            statement.setCharacterStream(1, new StringReader(""), -1);
+            fail("Expected SQLException from the setter");
+        } catch (SQLException expected) {
+            assertEquals(CUBRIDJDBCErrorCode.negative_value_for_length, expected.getErrorCode());
+        }
+    }
+
+    @Test
+    public void assertPreparedStatementIsPoolableUntilAskedNotToBeLikeCore() throws Exception {
+        PreparedStatement statement = connection.prepareStatement("SELECT 1");
+        assertTrue(statement.isPoolable());
+        statement.setPoolable(false);
+        assertFalse(statement.isPoolable());
     }
 
     @Test
@@ -850,7 +887,13 @@ public class LBPreparedStatementExecutionTest {
                             return null;
                         }
                         if ("setObject".equals(name)) {
-                            throw new IllegalArgumentException();
+                            throw new SQLFeatureNotSupportedException(
+                                    CUBRIDJDBCErrorCode.getMessage(
+                                                    CUBRIDJDBCErrorCode.not_supported)
+                                            + " - cannot store "
+                                            + args[1].getClass().getName(),
+                                    null,
+                                    CUBRIDJDBCErrorCode.not_supported);
                         }
                         if ("clearParameters".equals(name)) {
                             bind = null;

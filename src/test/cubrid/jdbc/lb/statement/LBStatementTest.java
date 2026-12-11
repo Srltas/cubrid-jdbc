@@ -40,7 +40,6 @@ import cubrid.jdbc.lb.LoadBalanceConnection;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.SQLFeatureNotSupportedException;
 import java.sql.Statement;
 import org.junit.Before;
 import org.junit.Test;
@@ -157,28 +156,33 @@ public class LBStatementTest {
         Statement stmt = conn.createStatement();
         try {
             stmt.setMaxRows(-1);
-            fail("expected IllegalArgumentException");
-        } catch (IllegalArgumentException expected) {
+            fail("expected SQLException");
+        } catch (SQLException expected) {
+            assertEquals(CUBRIDJDBCErrorCode.invalid_value, expected.getErrorCode());
         }
         try {
             stmt.setMaxFieldSize(-1);
-            fail("expected IllegalArgumentException");
-        } catch (IllegalArgumentException expected) {
+            fail("expected SQLException");
+        } catch (SQLException expected) {
+            assertEquals(CUBRIDJDBCErrorCode.invalid_value, expected.getErrorCode());
         }
         try {
             stmt.setFetchSize(-1);
-            fail("expected IllegalArgumentException");
-        } catch (IllegalArgumentException expected) {
+            fail("expected SQLException");
+        } catch (SQLException expected) {
+            assertEquals(CUBRIDJDBCErrorCode.invalid_value, expected.getErrorCode());
         }
         try {
             stmt.setQueryTimeout(-1);
-            fail("expected IllegalArgumentException");
-        } catch (IllegalArgumentException expected) {
+            fail("expected SQLException");
+        } catch (SQLException expected) {
+            assertEquals(CUBRIDJDBCErrorCode.invalid_value, expected.getErrorCode());
         }
         try {
             stmt.setQueryTimeout(UConnection.MAX_QUERY_TIMEOUT + 1);
-            fail("expected IllegalArgumentException");
-        } catch (IllegalArgumentException expected) {
+            fail("expected SQLException");
+        } catch (SQLException expected) {
+            assertEquals(CUBRIDJDBCErrorCode.invalid_value, expected.getErrorCode());
         }
 
         assertEquals(0, stmt.getMaxRows());
@@ -205,8 +209,9 @@ public class LBStatementTest {
                 conn.createStatement(ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_READ_ONLY);
         try {
             stmt.setFetchDirection(12345);
-            fail("expected IllegalArgumentException");
-        } catch (IllegalArgumentException expected) {
+            fail("expected SQLException");
+        } catch (SQLException expected) {
+            assertEquals(CUBRIDJDBCErrorCode.invalid_value, expected.getErrorCode());
         }
         assertEquals(ResultSet.FETCH_FORWARD, stmt.getFetchDirection());
     }
@@ -224,20 +229,13 @@ public class LBStatementTest {
     }
 
     @Test
-    public void assertPoolableUnsupportedLikeCubridStatement() throws Exception {
+    public void assertPoolableRoundTripsLikeCubridStatement() throws Exception {
         Statement stmt = conn.createStatement();
-        try {
-            stmt.isPoolable();
-            fail("expected SQLException");
-        } catch (SQLFeatureNotSupportedException e) {
-            assertEquals(CUBRIDJDBCErrorCode.not_supported, e.getErrorCode());
-        }
-        try {
-            stmt.setPoolable(true);
-            fail("expected SQLException");
-        } catch (SQLFeatureNotSupportedException e) {
-            assertEquals(CUBRIDJDBCErrorCode.not_supported, e.getErrorCode());
-        }
+        assertFalse(stmt.isPoolable());
+        stmt.setPoolable(true);
+        assertTrue(stmt.isPoolable());
+        stmt.setPoolable(false);
+        assertFalse(stmt.isPoolable());
     }
 
     @Test
