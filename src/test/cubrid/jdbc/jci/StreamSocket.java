@@ -138,6 +138,20 @@ public final class StreamSocket extends UConnection {
                         0);
     }
 
+    /** Reading the next reply fails with this exception, which the driver does not expect. */
+    public void failNextReply(final RuntimeException failure) {
+        input =
+                new UTimedDataInputStream(
+                        new InputStream() {
+                            @Override
+                            public int read() {
+                                throw failure;
+                            }
+                        },
+                        "cas",
+                        0);
+    }
+
     /**
      * The CAS sends the header of the next reply and stops: the socket read for the body times out
      * only after the driver's own read deadline of 1 ms has passed.
