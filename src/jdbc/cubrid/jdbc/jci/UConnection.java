@@ -1114,7 +1114,7 @@ public abstract class UConnection {
             errorHandler.setErrorCode(UErrorCode.ER_COMMUNICATION, e);
         } catch (Exception e) {
             logException(e);
-            errorHandler.setErrorCode(UErrorCode.ER_UNKNOWN);
+            errorHandler.setErrorCode(UErrorCode.ER_UNKNOWN, e);
         }
         return null;
     }
@@ -1154,7 +1154,7 @@ public abstract class UConnection {
             errorHandler.setErrorCode(UErrorCode.ER_COMMUNICATION, e);
         } catch (Exception e) {
             logException(e);
-            errorHandler.setErrorCode(UErrorCode.ER_UNKNOWN);
+            errorHandler.setErrorCode(UErrorCode.ER_UNKNOWN, e);
         }
         return -1;
     }
@@ -1197,7 +1197,7 @@ public abstract class UConnection {
             errorHandler.setErrorCode(UErrorCode.ER_COMMUNICATION, e);
         } catch (Exception e) {
             logException(e);
-            errorHandler.setErrorCode(UErrorCode.ER_UNKNOWN);
+            errorHandler.setErrorCode(UErrorCode.ER_UNKNOWN, e);
         }
         return -1;
     }
@@ -1223,7 +1223,7 @@ public abstract class UConnection {
 
             send_recv_msg();
         } catch (Exception e) {
-            errorHandler.setErrorCode(UErrorCode.ER_UNKNOWN);
+            errorHandler.setErrorCode(UErrorCode.ER_UNKNOWN, e);
         } finally {
             clientSocketClose();
             needReconnection = true;
@@ -1249,7 +1249,7 @@ public abstract class UConnection {
 
             send_recv_msg();
         } catch (Exception e) {
-            errorHandler.setErrorCode(UErrorCode.ER_UNKNOWN);
+            errorHandler.setErrorCode(UErrorCode.ER_UNKNOWN, e);
         }
     }
 
@@ -1281,7 +1281,7 @@ public abstract class UConnection {
             }
             return xid;
         } catch (Exception e) {
-            errorHandler.setErrorCode(UErrorCode.ER_UNKNOWN);
+            errorHandler.setErrorCode(UErrorCode.ER_UNKNOWN, e);
             return null;
         }
     }
@@ -2172,7 +2172,11 @@ public abstract class UConnection {
     }
 
     public UJciException createJciException(int err) {
-        UJciException e = new UJciException(err);
+        return createJciException(err, null);
+    }
+
+    UJciException createJciException(int err, Throwable cause) {
+        UJciException e = new UJciException(err, cause);
         if (connectionProperties == null
                 || !connectionProperties.getLogOnException()
                 || !LOGGER.isLoggable(Level.FINE)) {
