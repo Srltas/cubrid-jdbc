@@ -48,8 +48,12 @@ import cubrid.jdbc.lb.sql.SqlClassifier;
 import cubrid.jdbc.lb.state.SessionRoutingState;
 import cubrid.sql.CUBRIDOID;
 import cubrid.sql.CUBRIDTimestamptz;
+import java.io.EOFException;
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.Reader;
+import java.io.Writer;
 import java.math.BigDecimal;
 import java.net.URL;
 import java.sql.Array;
@@ -84,6 +88,11 @@ import java.util.List;
  * ({@code SqlCaches}) so the execute path only combines them with the session state.
  */
 public class LBPreparedStatement extends CUBRIDPreparedStatement {
+    /** The length of a stream parameter that is set without one. */
+    private static final long TO_THE_END = Long.MAX_VALUE;
+
+    private static final int COPY_BUFFER_SIZE = 64 * 1024;
+
     /**
      * The {@code Statement}-level half of this prepared statement.
      *
@@ -569,15 +578,20 @@ public class LBPreparedStatement extends CUBRIDPreparedStatement {
         parameterBinder.recordSetBlob(parameterIndex, x);
     }
 
-    // Core writes the stream to a LOB that this connection's createBlob() makes, in the setter,
-    // and binds that LOB through setBlob(int, Blob).
+    @Override
     public void setBlob(int parameterIndex, InputStream inputStream, long length)
             throws SQLException {
-        super.setBlob(parameterIndex, inputStream, length);
+        checkIsOpen();
+        if (length < 0) {
+            throw LbExceptions.negativeLength();
+        }
+        setBlob(parameterIndex, toBlob(inputStream, length));
     }
 
+    @Override
     public void setBlob(int parameterIndex, InputStream inputStream) throws SQLException {
-        super.setBlob(parameterIndex, inputStream);
+        checkIsOpen();
+        setBlob(parameterIndex, toBlob(inputStream, TO_THE_END));
     }
 
     public void setClob(int parameterIndex, Clob x) throws SQLException {
@@ -585,12 +599,89 @@ public class LBPreparedStatement extends CUBRIDPreparedStatement {
         parameterBinder.recordSetClob(parameterIndex, x);
     }
 
+    @Override
     public void setClob(int parameterIndex, Reader reader, long length) throws SQLException {
-        super.setClob(parameterIndex, reader, length);
+        checkIsOpen();
+        if (length < 0) {
+            throw LbExceptions.negativeLength();
+        }
+        setClob(parameterIndex, toClob(reader, length));
     }
 
+    @Override
     public void setClob(int parameterIndex, Reader reader) throws SQLException {
-        super.setClob(parameterIndex, reader);
+        checkIsOpen();
+        setClob(parameterIndex, toClob(reader, TO_THE_END));
+    }
+
+    /**
+     * Copies the stream to a LOB of the write leg: a stream can be read only once, but a replay and
+     * a later execute bind the value again. That is also why nothing frees the LOB after an
+     * execute.
+     */
+    private Blob toBlob(final InputStream in, final long length) throws SQLException {
+        if (in == null) {
+            return null;
+        }
+        final Blob blob = ownerConn.createBlob();
+        try (OutputStream out = blob.setBinaryStream(1)) {
+            copy(in, out, length);
+        } catch (IOException e) {
+            blob.free();
+            throw LbExceptions.streamReadFailed(e);
+        }
+        return blob;
+    }
+
+    /** The {@link #toBlob} counterpart for character data. */
+    private Clob toClob(final Reader in, final long length) throws SQLException {
+        if (in == null) {
+            return null;
+        }
+        final Clob clob = ownerConn.createClob();
+        try (Writer out = clob.setCharacterStream(1)) {
+            copy(in, out, length);
+        } catch (IOException e) {
+            clob.free();
+            throw LbExceptions.streamReadFailed(e);
+        }
+        return clob;
+    }
+
+    private static void copy(final InputStream in, final OutputStream out, final long length)
+            throws IOException {
+        final byte[] buffer = new byte[COPY_BUFFER_SIZE];
+        long left = length;
+        while (left > 0) {
+            final int read = in.read(buffer, 0, (int) Math.min(buffer.length, left));
+            if (read < 0) {
+                checkEnd(length);
+                return;
+            }
+            out.write(buffer, 0, read);
+            left -= read;
+        }
+    }
+
+    private static void copy(final Reader in, final Writer out, final long length)
+            throws IOException {
+        final char[] buffer = new char[COPY_BUFFER_SIZE];
+        long left = length;
+        while (left > 0) {
+            final int read = in.read(buffer, 0, (int) Math.min(buffer.length, left));
+            if (read < 0) {
+                checkEnd(length);
+                return;
+            }
+            out.write(buffer, 0, read);
+            left -= read;
+        }
+    }
+
+    private static void checkEnd(final long length) throws IOException {
+        if (length != TO_THE_END) {
+            throw new EOFException("the stream ended before its length");
+        }
     }
 
     public void setArray(int parameterIndex, Array x) throws SQLException {
