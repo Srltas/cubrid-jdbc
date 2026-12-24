@@ -107,12 +107,27 @@ public class CUBRIDCfile implements Clob {
     public CUBRIDCfile(
             CUBRIDConnection conn, byte[] packedLobHandle, String charsetName, boolean isLobLocator)
             throws SQLException {
+        this(
+                conn,
+                packedLobHandle,
+                charsetName,
+                isLobLocator,
+                conn != null && conn.u_con.brokerSpeaksV13());
+    }
+
+    public CUBRIDCfile(
+            CUBRIDConnection conn,
+            byte[] packedLobHandle,
+            String charsetName,
+            boolean isLobLocator,
+            boolean fromV13Broker)
+            throws SQLException {
         if (conn == null || packedLobHandle == null) {
             throw new CUBRIDException(CUBRIDJDBCErrorCode.invalid_value);
         }
 
         this.conn = conn;
-        fromV13Broker = conn.u_con.brokerSpeaksV13();
+        this.fromV13Broker = fromV13Broker;
         isWritable = false;
         this.isLobLocator = isLobLocator;
         lobHandle = new CUBRIDLobHandle(UUType.U_TYPE_CFILE, packedLobHandle, isLobLocator);
