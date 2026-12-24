@@ -55,6 +55,12 @@ import java.util.StringTokenizer;
 public class ConnectionProperties {
     static ArrayList<Field> PROPERTY_LIST = new ArrayList<Field>();
 
+    /**
+     * Hands the login timeout of a DataSource to the driver. Handed over as connectTimeout, it
+     * would override the connectTimeout of the URL. The '.' keeps a URL from setting it.
+     */
+    static final String DATA_SOURCE_LOGIN_TIMEOUT = "dataSource.loginTimeout";
+
     /* Resolved once by getTrustStore(); not a ConnectionProperty, so the reflection scan below
      * leaves them alone. */
     private KeyStore resolvedTrustStore = null;
@@ -78,6 +84,15 @@ public class ConnectionProperties {
             RuntimeException rtEx = new RuntimeException();
             rtEx.initCause(e);
             throw rtEx;
+        }
+    }
+
+    public ConnectionProperties() {}
+
+    ConnectionProperties(int dataSourceLoginTimeout) throws SQLException {
+        if (dataSourceLoginTimeout > 0) {
+            connectTimeout.setValue(
+                    Math.min(dataSourceLoginTimeout, UConnection.MAX_CONNECT_TIMEOUT));
         }
     }
 

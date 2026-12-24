@@ -31,11 +31,8 @@
 
 package cubrid.jdbc.driver;
 
-import cubrid.jdbc.jci.UConnection;
-import cubrid.jdbc.jci.UJCIManager;
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.util.Properties;
 import javax.naming.NamingException;
 import javax.naming.Reference;
 
@@ -71,16 +68,7 @@ public class CUBRIDDataSource extends CUBRIDDataSourceBase
 
         if (dataSourceName == null || dataSourceName.length() == 0) {
             if (getUrl() != null) {
-                CUBRIDDriver driver = new CUBRIDDriver();
-                Properties props = new Properties();
-
-                if (username != null) {
-                    props.setProperty("user", username);
-                }
-                if (passwd != null) {
-                    props.setProperty("password", passwd);
-                }
-                con = driver.connect(getUrl(), props);
+                con = connectByUrl(username, passwd);
             } else {
                 if (username == null) {
                     username = getUser();
@@ -88,15 +76,7 @@ public class CUBRIDDataSource extends CUBRIDDataSourceBase
                 if (passwd == null) {
                     passwd = getPassword();
                 }
-                UConnection u_con =
-                        UJCIManager.connect(
-                                getServerName(),
-                                getPortNumber(),
-                                getDatabaseName(),
-                                username,
-                                passwd,
-                                getDataSourceID(username));
-                con = new CUBRIDConnection(u_con, null, username);
+                con = new CUBRIDConnection(connectToServer(username, passwd), null, username);
             }
             writeLog("getConnection(" + username + ")");
         } else {

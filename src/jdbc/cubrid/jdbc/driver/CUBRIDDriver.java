@@ -338,7 +338,8 @@ public class CUBRIDDriver implements Driver {
         // otherwise the reconstructed per-broker resolvedUrl.
         String reportedUrl = (userUrl != null) ? userUrl : resolvedUrl;
 
-        connProperties = new ConnectionProperties();
+        String loginTimeout = info.getProperty(ConnectionProperties.DATA_SOURCE_LOGIN_TIMEOUT, "0");
+        connProperties = new ConnectionProperties(Integer.parseInt(loginTimeout));
         connProperties.setProperties(prop);
         connProperties.setProperties(info);
 

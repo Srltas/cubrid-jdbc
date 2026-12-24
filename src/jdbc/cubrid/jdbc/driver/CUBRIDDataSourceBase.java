@@ -31,9 +31,13 @@
 
 package cubrid.jdbc.driver;
 
+import cubrid.jdbc.jci.UConnection;
+import cubrid.jdbc.jci.UJCIManager;
 import java.io.PrintWriter;
 import java.net.InetAddress;
+import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.Properties;
 import java.util.logging.Logger;
 import javax.naming.Reference;
 import javax.naming.StringRefAddr;
@@ -223,6 +227,33 @@ public class CUBRIDDataSourceBase {
             }
         }
         return (dataSourceID + ":" + username);
+    }
+
+    Connection connectByUrl(String username, String passwd) throws SQLException {
+        Properties props = new Properties();
+        if (username != null) {
+            props.setProperty("user", username);
+        }
+        if (passwd != null) {
+            props.setProperty("password", passwd);
+        }
+        props.setProperty(
+                ConnectionProperties.DATA_SOURCE_LOGIN_TIMEOUT,
+                Integer.toString(getLoginTimeout()));
+        return new CUBRIDDriver().connect(getUrl(), props);
+    }
+
+    UConnection connectToServer(String username, String passwd) throws SQLException {
+        UConnection u_con =
+                UJCIManager.connect(
+                        getServerName(),
+                        getPortNumber(),
+                        getDatabaseName(),
+                        username,
+                        passwd,
+                        getDataSourceID(username));
+        u_con.setConnectionProperties(new ConnectionProperties(getLoginTimeout()));
+        return u_con;
     }
 
     protected Reference getProperties(Reference ref) {
