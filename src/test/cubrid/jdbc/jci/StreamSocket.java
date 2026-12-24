@@ -114,6 +114,70 @@ public final class StreamSocket extends UConnection {
     }
 
     /**
+     * The CAS answers the next SCHEMA_INFO request and the FETCH after it with these rows. The
+     * first row gives the type of each column: Short, Integer or String.
+     */
+    public void replySchemaInfo(final Object[]... rows) throws IOException {
+        ByteArrayOutputStream info = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(info);
+        out.writeInt(rows.length);
+        out.writeInt(rows[0].length);
+        for (Object value : rows[0]) {
+            out.writeByte(columnType(value));
+            out.writeShort(0);
+            out.writeInt(0);
+            writeString(out, "");
+        }
+
+        ByteArrayOutputStream fetched = new ByteArrayOutputStream();
+        out = new DataOutputStream(fetched);
+        out.writeInt(rows.length);
+        for (int i = 0; i < rows.length; i++) {
+            out.writeInt(i + 1);
+            out.writeLong(0);
+            for (Object value : rows[i]) {
+                writeValue(out, value);
+            }
+        }
+        out.writeByte(1);
+
+        replyNext(info.toByteArray());
+        thenReply(fetched.toByteArray());
+    }
+
+    private static byte columnType(final Object value) {
+        if (value instanceof Short) {
+            return UUType.U_TYPE_SHORT;
+        }
+        return value instanceof Integer ? UUType.U_TYPE_INT : UUType.U_TYPE_VARCHAR;
+    }
+
+    private static void writeValue(final DataOutputStream out, final Object value)
+            throws IOException {
+        if (value instanceof Short) {
+            out.writeInt(2);
+            out.writeShort((Short) value);
+        } else if (value instanceof Integer) {
+            out.writeInt(4);
+            out.writeInt((Integer) value);
+        } else {
+            writeString(out, (String) value);
+        }
+    }
+
+    private static void writeString(final DataOutputStream out, final String value)
+            throws IOException {
+        byte[] text = value.getBytes(StandardCharsets.US_ASCII);
+        out.writeInt(text.length + 1);
+        out.write(text);
+        out.writeByte(0);
+    }
+
+    public void actAsGateway() {
+        brokerInfo[BROKER_INFO_DBMS_TYPE] = DBMS_CGW_MYSQL;
+    }
+
+    /**
      * As {@link #replyNext(byte[])}, the reply reporting a transaction open or not with these
      * additional flags; the last reply's CAS info stays until the request reads it.
      */
