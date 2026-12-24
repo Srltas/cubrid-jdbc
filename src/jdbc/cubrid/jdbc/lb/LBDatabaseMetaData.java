@@ -110,7 +110,7 @@ class LBDatabaseMetaData extends CUBRIDDatabaseMetaData {
      * Serve one call that <b>sends a request</b> to the write endpoint, under the failover handler.
      *
      * <p>{@link #rwMeta} resolves the handle inside the closure, so a rebind is followed by a fresh
-     * handle rather than by a query on the connection that just died. Eighteen of the 173 methods
+     * handle rather than by a query on the connection that just died. Nineteen of the 173 methods
      * need this - the ones whose physical implementation touches {@code u_con}; the others answer
      * from local constants and are left as plain {@code rwMeta(...)} forwards.
      *
@@ -690,7 +690,13 @@ class LBDatabaseMetaData extends CUBRIDDatabaseMetaData {
     @Override
     public ResultSet getVersionColumns(final String a0, final String a1, final String a2)
             throws SQLException {
-        return rwMeta("getVersionColumns").getVersionColumns(a0, a1, a2);
+        return rwMetaQuery(
+                "getVersionColumns",
+                new SqlExecution<ResultSet>() {
+                    public ResultSet run() throws SQLException {
+                        return rwMeta("getVersionColumns").getVersionColumns(a0, a1, a2);
+                    }
+                });
     }
 
     @Override
